@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.core.ops.dashboard_service import get_costs, get_health, get_overview, get_resilience, get_tools
+from app.core.ops.dashboard_service import _floor_bucket, get_costs, get_health, get_overview, get_resilience, get_tools
 from app.core.ops.report_service import build_operational_report_pdf
 from app.db import Base
 from app.models.call_event import CallEvent
@@ -18,6 +18,12 @@ from app.models.vapi_call_cost import VapiCallCost
 
 
 class DashboardServiceTests(unittest.TestCase):
+    def test_intervals_use_full_brasilia_time(self):
+        instant = datetime(2026, 12, 15, 1, 49, 30, tzinfo=timezone.utc)
+        for minutes, expected in [(5, "15 01:45"), (60, "15 01:00"), (360, "14 21:00"), (1440, "14 03:00")]:
+            with self.subTest(minutes=minutes):
+                self.assertEqual(_floor_bucket(instant, minutes).strftime("%d %H:%M"), expected)
+
     def _session_local(self):
         engine = create_engine(
             "sqlite://",

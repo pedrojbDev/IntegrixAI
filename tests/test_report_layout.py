@@ -25,6 +25,16 @@ def story_text(items):
 
 
 class ReportLayoutTests(unittest.TestCase):
+    def test_chart_combines_intervals_by_brasilia_day(self):
+        series = [{"timestamp": f"2026-12-15T{hour}:00:00+00:00", "calls": 3, "handoffs": 1}
+                  for hour in ("00", "03", "09")]
+        self.assertEqual(report._group_series(series), [
+            {"label": "14/12", "calls": 3, "handoffs": 1},
+            {"label": "15/12", "calls": 6, "handoffs": 2},
+        ])
+        self.assertEqual(report._group_series(series, 1)[0]["calls"], 9)
+        self.assertEqual(report._percent(0, 0), "Sem dados")
+
     def test_metric_cards_fit_printable_width_for_any_number_of_metrics(self):
         width = A4[0] - 36 * mm - 12  # SimpleDocTemplate's frame padding.
         for count in (1, 6, 7, 8, 9, 12):

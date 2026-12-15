@@ -1,5 +1,5 @@
 import { FileDown, RefreshCw, Search, Zap } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -33,6 +33,7 @@ export function DashboardFilterBar({
   isAdmin,
   allowedTenants,
 }: DashboardFilterBarProps) {
+  const dialog = useRef<HTMLDialogElement>(null)
   const [reportPeriodDays, setReportPeriodDays] = useState<ReportPeriodDays>(30)
   const [startDate, setStartDate] = useState(filters.startDate || "")
   const [endDate, setEndDate] = useState(filters.endDate || "")
@@ -64,10 +65,10 @@ export function DashboardFilterBar({
 
   return (
     <div className="flex flex-col gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur lg:px-6">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-        <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-end">
+        <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Janela</span>
+            <span className="text-xs font-medium text-muted-foreground">Período do painel</span>
             <Select value={filters.window} onChange={(event) => changeWindow(event.target.value as DashboardFilters["window"])}>
               {WINDOW_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -77,13 +78,13 @@ export function DashboardFilterBar({
             </Select>
           </label>
           <label className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Tenant</span>
+            <span className="text-xs font-medium text-muted-foreground">Organização</span>
             {isAdmin ? (
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 <Input
                   className="pl-9"
-                  placeholder="tenant_id ou visão global autorizada"
+                  placeholder="ID da organização"
                   value={filters.tenantId || ""}
                   onChange={(event) => onChange({ ...filters, tenantId: event.target.value })}
                 />
@@ -100,42 +101,60 @@ export function DashboardFilterBar({
             )}
           </label>
           <label className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Assistant</span>
+            <span className="text-xs font-medium text-muted-foreground">Assistente</span>
             <Input
-              placeholder="assistant_id"
+              placeholder="Todos os assistentes"
               value={filters.assistantId || ""}
               onChange={(event) => onChange({ ...filters, assistantId: event.target.value })}
             />
           </label>
         </div>
-        <div className="flex gap-2">
-          <Button className="flex-1 lg:flex-none" disabled={refreshing} onClick={onRefresh} type="button" variant="outline">
+        <div className="flex flex-wrap gap-2">
+          <Button className="flex-1 px-3 xl:flex-none" disabled={refreshing} onClick={onRefresh} type="button" variant="outline">
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            Atualizar
+            {refreshing ? "Atualizando…" : "Atualizar"}
           </Button>
           {isAdmin ? (
-            <Button className="flex-1 lg:flex-none" disabled={syncing} onClick={onSync} type="button">
+            <Button className="flex-1 px-3 xl:flex-none" disabled={syncing} onClick={onSync} type="button" variant="outline">
               <Zap className="h-4 w-4" aria-hidden="true" />
-              Sync custos
+              {syncing ? "Sincronizando…" : "Sincronizar custos"}
             </Button>
           ) : null}
+          <Button className="flex-1 xl:flex-none" disabled={exporting} type="button" onClick={() => {
+            const matching = REPORT_PERIOD_OPTIONS.find(option => filters.window === `${option.value}d`)
+            setReportPeriodDays(matching?.value ?? 30)
+            dialog.current?.showModal()
+          }}>
+            <FileDown className="h-4 w-4" aria-hidden="true" />
+            {exporting ? "Gerando PDF…" : "Relatório PDF"}
+          </Button>
         </div>
-        <div className="flex items-end gap-2 border-t border-border pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
-          <label className="min-w-28 space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Relatório PDF</span>
-            <Select value={String(reportPeriodDays)} onChange={(event) => setReportPeriodDays(Number(event.target.value) as ReportPeriodDays)}>
-              {REPORT_PERIOD_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
+        <dialog ref={dialog} aria-labelledby="report-title" className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border bg-card p-6 text-foreground shadow-xl backdrop:bg-black/60">
+          <h2 id="report-title" className="text-lg font-semibold">Relatório operacional</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Atendimento, custos e desempenho das ferramentas.</p>
+          <dl className="my-5 space-y-2 border-y py-4 text-sm">
+            <dt className="text-xs text-muted-foreground">Organização</dt>
+            <dd className="break-all">{filters.tenantId?.trim() || "Visão global, se autorizada"}</dd>
+            <dt className="text-xs text-muted-foreground">Assistente</dt>
+            <dd className="break-all">{filters.assistantId?.trim() || "Todos"}</dd>
+          </dl>
+          <label className="space-y-2 text-sm font-medium">
+            Período do PDF
+            <Select value={reportPeriodDays} onChange={event => setReportPeriodDays(Number(event.target.value) as ReportPeriodDays)}>
+              {REPORT_PERIOD_OPTIONS.map(option => (
+                <option key={option.value} value={option.value}>Últimos {option.label}</option>
               ))}
             </Select>
           </label>
-          <Button disabled={exporting} onClick={() => onExportReport(reportPeriodDays)} type="button" variant="outline">
-            <FileDown className="h-4 w-4" aria-hidden="true" />
-            {exporting ? "Gerando..." : "Exportar"}
-          </Button>
-        </div>
+          <p className="mt-2 text-sm text-muted-foreground">O PDF usa o período acima, independente das datas do painel.</p>
+          <div className="mt-6 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => dialog.current?.close()}>Cancelar</Button>
+            <Button disabled={exporting} onClick={() => {
+              dialog.current?.close()
+              onExportReport(reportPeriodDays)
+            }}>Baixar PDF</Button>
+          </div>
+        </dialog>
       </div>
       {filters.window === "custom" ? (
         <div className="flex flex-wrap items-end gap-3 rounded-md border border-border bg-muted/30 p-3" role="group" aria-label="Intervalo personalizado">

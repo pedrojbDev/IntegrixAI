@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, case, func, select, tuple_
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from ...models.ops_sync_state import OpsSyncState
 from ...models.tool_invocation import ToolBusinessErrorAttempt
 from ...models.vapi_call_cost import VapiCallCost
 
+DASHBOARD_TZ = ZoneInfo("America/Sao_Paulo")
 WINDOW_TO_MINUTES = {
     "15m": 15,
     "1h": 60,
@@ -80,8 +82,11 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
 
 def _floor_bucket(dt: datetime, minutes: int) -> datetime:
     dt = _ensure_utc(dt) or datetime.now(timezone.utc)
-    minute_floor = (dt.minute // minutes) * minutes
-    return dt.replace(minute=minute_floor, second=0, microsecond=0)
+    # Align multi-hour and daily intervals with the dashboard's local calendar.
+    local = dt.astimezone(DASHBOARD_TZ)
+    elapsed = local.hour * 60 + local.minute
+    hour, minute = divmod(elapsed // minutes * minutes, 60)
+    return local.replace(hour=hour, minute=minute, second=0, microsecond=0).astimezone(timezone.utc)
 
 
 def _resolve_window(

@@ -5,15 +5,15 @@ import type { ToolPerformance } from "@/types/dashboard"
 
 export function ToolsTable({ items }: { items: ToolPerformance[] }) {
   return (
-    <Table>
+    <Table className="min-w-[640px]">
       <TableHeader>
         <TableRow>
-          <TableHead>Tool</TableHead>
-          <TableHead>Total</TableHead>
-          <TableHead>Execução OK</TableHead>
+          <TableHead>Ferramenta</TableHead>
+          <TableHead>Execuções</TableHead>
+          <TableHead>Sucesso</TableHead>
           <TableHead>Falha técnica</TableHead>
-          <TableHead>Handoff</TableHead>
-          <TableHead>Tempo tool</TableHead>
+          <TableHead>Transferências</TableHead>
+          <TableHead>Tempo médio</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>

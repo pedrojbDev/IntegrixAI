@@ -14,10 +14,10 @@ const adminItem = { to: "/admin/users", label: "Usuários", icon: Users }
 export function SidebarNavigation({ isAdmin }: { isAdmin: boolean }) {
   const visibleItems = isAdmin ? [...items, adminItem] : items
   return (
-    <aside className="hidden w-64 shrink-0 border-r border-border bg-card/40 lg:block">
-      <div className="border-b border-border px-5 py-4">
-        <p className="text-sm font-semibold">Integrix</p>
-        <p className="mt-1 text-xs text-muted-foreground">Ops Console</p>
+    <aside className="hidden w-52 shrink-0 border-r border-border bg-card lg:block">
+      <div className="flex h-16 items-center gap-2 border-b border-border px-5">
+        <Activity className="h-5 w-5 text-primary" /><p className="text-lg font-semibold tracking-tight">Integrix</p>
+        <p className="text-xs text-muted-foreground">Ops</p>
       </div>
       <nav className="space-y-1 p-3">
         {visibleItems.map((item) => (
@@ -25,7 +25,7 @@ export function SidebarNavigation({ isAdmin }: { isAdmin: boolean }) {
             className={({ isActive }) =>
               cn(
                 "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
-                isActive && "bg-accent text-accent-foreground",
+                isActive && "bg-primary/10 text-primary",
               )
             }
             end={item.to === "/"}

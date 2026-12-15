@@ -1,5 +1,6 @@
 import { LogOut, Moon, Sun } from "lucide-react"
-import { useQueryClient } from "@tanstack/react-query"
+import { isApiError } from "@/lib/api/errors"
+import { useIsFetching, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 
@@ -27,6 +28,7 @@ function titleFromPath(pathname: string) {
 export function AppShell() {
   const location = useLocation()
   const navigate = useNavigate()
+  const refreshing = useIsFetching({ predicate: query => query.queryKey[0] !== "session" }) > 0
   const queryClient = useQueryClient()
   const session = useSessionQuery()
   const { filters, setFilters, setLastRoute, clearDashboardPreferences } = useDashboardPreferences()
@@ -78,13 +80,13 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex min-h-screen bg-background dashboard-grid">
+    <div className="flex min-h-screen bg-background">
       <SidebarNavigation isAdmin={isAdmin} />
       <div className="flex min-w-0 flex-1 flex-col pb-16 lg:pb-0">
         <header className="flex min-h-16 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur lg:px-6">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Integrix Ops Console</p>
-            <h1 className="mt-1 text-lg font-semibold tracking-normal">{titleFromPath(location.pathname)}</h1>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Operações de voz</p>
+            <h1 className="mt-1 text-xl font-semibold tracking-tight">{titleFromPath(location.pathname)}</h1>
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -119,12 +121,22 @@ export function AppShell() {
             reportMutation.mutate(
               { filters, periodDays },
               {
-                onSuccess: () => setNotice({ tone: "success", message: "Relatório financeiro gerado." }),
-                onError: () => setNotice({ tone: "error", message: "O relatório não pôde ser gerado com dados frescos." }),
+                onSuccess: () => setNotice({ tone: "success", message: `Download iniciado · Relatório dos últimos ${periodDays} dias.` }),
+                onError: (error) => {
+                  let message = "Não foi possível gerar o PDF. Tente novamente."
+                  if (isApiError(error)) {
+                    if (error.detail === "Financial report is not enabled") {
+                      message = "O relatório depende da liberação dos dados financeiros para esta conta."
+                    } else if (error.kind !== "unknown") {
+                      message = error.message
+                    }
+                  }
+                  setNotice({ tone: "error", message })
+                },
               },
             )
           }
-          refreshing={false}
+          refreshing={refreshing}
           syncing={syncMutation.isPending}
           exporting={reportMutation.isPending}
           isAdmin={isAdmin}
@@ -132,6 +144,7 @@ export function AppShell() {
         />
         {notice ? (
           <div
+            role={notice.tone === "error" ? "alert" : "status"}
             className={`mx-4 mt-3 rounded-md border px-4 py-3 text-sm lg:mx-6 ${
               notice.tone === "success"
                 ? "border-success/40 bg-success/10"

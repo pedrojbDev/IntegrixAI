@@ -1,6 +1,6 @@
 import {
   Area,
-  AreaChart,
+  ComposedChart,
   CartesianGrid,
   Line,
   Tooltip,
@@ -16,6 +16,7 @@ type SeriesConfig = {
   label: string
   color: string
   area?: boolean
+  format?: (value: number) => string
 }
 
 type ResponsiveLineChartProps = {
@@ -44,11 +45,20 @@ export function ResponsiveLineChart({ data, series }: ResponsiveLineChartProps) 
   }, [])
 
   return (
-    <div className="h-64 w-full min-w-0" ref={containerRef}>
+    <div className="w-full min-w-0 text-xs" ref={containerRef}>
+      <ul className="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-muted-foreground">
+        {series.map(item => (
+          <li className="flex items-center gap-2" key={item.key}>
+            <span className="h-0.5 w-4" style={{ backgroundColor: item.color }} />
+            {item.label}
+          </li>
+        ))}
+      </ul>
       {chartWidth > 0 ? (
-        <AreaChart data={data} height={256} margin={{ bottom: 0, left: -18, right: 10, top: 8 }} width={chartWidth}>
+        <ComposedChart data={data} height={256} margin={{ bottom: 0, left: -18, right: 10, top: 8 }} width={chartWidth}>
           <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" vertical={false} />
           <XAxis
+            axisLine={false}
             dataKey="timestamp"
             minTickGap={28}
             stroke="hsl(var(--muted-foreground))"
@@ -57,12 +67,18 @@ export function ResponsiveLineChart({ data, series }: ResponsiveLineChartProps) 
             tickMargin={10}
           />
           <YAxis
+            axisLine={false}
+            allowDecimals={!series.some(item => item.key === "calls")}
             stroke="hsl(var(--muted-foreground))"
             tickFormatter={(value) => formatNumberBR(Number(value))}
             tickLine={false}
             width={58}
           />
           <Tooltip
+            formatter={(value, name) => {
+              const format = series.find(item => item.label === name)?.format ?? formatNumberBR
+              return [format(Number(value)), name]
+            }}
             contentStyle={{
               background: "hsl(var(--popover))",
               border: "1px solid hsl(var(--border))",
@@ -76,26 +92,29 @@ export function ResponsiveLineChart({ data, series }: ResponsiveLineChartProps) 
               <Area
                 dataKey={item.key}
                 fill={item.color}
-                fillOpacity={0.12}
+                fillOpacity={0.07}
+                dot={data.length === 1}
+                isAnimationActive={false}
                 key={item.key}
                 name={item.label}
                 stroke={item.color}
                 strokeWidth={2}
-                type="monotone"
+                type="linear"
               />
             ) : (
               <Line
                 dataKey={item.key}
-                dot={false}
+                dot={data.length === 1}
+                isAnimationActive={false}
                 key={item.key}
                 name={item.label}
                 stroke={item.color}
                 strokeWidth={2}
-                type="monotone"
+                type="linear"
               />
             ),
           )}
-        </AreaChart>
+        </ComposedChart>
       ) : null}
     </div>
   )

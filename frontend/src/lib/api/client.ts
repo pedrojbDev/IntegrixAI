@@ -3,6 +3,7 @@ import type { z } from "zod"
 import { env } from "@/lib/env/env"
 
 import { ApiError } from "./errors"
+import { hasPdfEnvelope } from "./pdf-validation"
 
 type QueryParams = Record<string, string | number | boolean | undefined | null>
 
@@ -44,7 +45,7 @@ async function readErrorPayload(response: Response) {
   try {
     return await response.json()
   } catch {
-    return await response.text()
+    return null
   }
 }
 
@@ -152,14 +153,18 @@ export async function downloadFile(path: string, params: QueryParams, fallbackFi
       throw error
     }
 
-    const downloadUrl = URL.createObjectURL(await response.blob())
+    const file = await response.blob()
+    if (!(await hasPdfEnvelope(file))) {
+      throw new ApiError({ kind: "server", message: "O PDF chegou incompleto ou inválido. Tente gerar novamente." })
+    }
+    const downloadUrl = URL.createObjectURL(file)
     const anchor = document.createElement("a")
     anchor.href = downloadUrl
     anchor.download = filenameFromDisposition(response.headers.get("content-disposition"), fallbackFilename)
     document.body.appendChild(anchor)
     anchor.click()
     anchor.remove()
-    URL.revokeObjectURL(downloadUrl)
+    window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 60_000)
   } catch (error) {
     if (error instanceof ApiError) {
       throw error

@@ -94,13 +94,13 @@ def build_operational_report_pdf(
     generated_at = _date_time(datetime.now(timezone.utc).isoformat())
 
     scope = [
-        f"Tenant: <b>{escape(tenant_id or 'Visão global autorizada')}</b>",
+        f"Organização: <b>{escape(tenant_id or 'Visão global autorizada')}</b>",
         f"Assistente: <b>{escape(assistant_id or 'Todos')}</b>",
     ]
     story: list[Any] = [
         Paragraph("Resumo executivo", styles["title"]),
         Paragraph(
-            f"Últimos <b>{period_days} dias</b> | Emitido em {generated_at} (Brasília)",
+            f"Últimos <b>{period_days} dias</b> | {_date_time(overview['since'])} a {generated_at} (Brasília)",
             styles["subtitle"],
         ),
         Spacer(1, 5 * mm),
@@ -142,7 +142,7 @@ def build_operational_report_pdf(
         ),
         Spacer(1, 4 * mm),
         Paragraph("Evolução do atendimento", styles["section"]),
-        Paragraph("Chamadas e transferências por intervalo com atividade; barras agrupadas em até 12 intervalos.", styles["section_note"]),
+        Paragraph("Cada data marca o início de um grupo de dias com atividade (horário de Brasília).", styles["section_note"]),
         Spacer(1, 2 * mm),
         _volume_chart(overview["series"]),
         Spacer(1, 4 * mm),
@@ -381,6 +381,7 @@ def _volume_chart(series: list[dict[str, Any]]) -> Drawing:
     chart_bottom = 12 * mm
     chart_width = width - chart_left - 8 * mm
     chart_height = height - 22 * mm
+    maximum = ceil(maximum / 4) * 4
     for step in range(1, 5):
         y = chart_bottom + chart_height * step / 4
         drawing.add(Line(chart_left, y, chart_left + chart_width, y, strokeColor=LINE, strokeWidth=0.35))
@@ -433,22 +434,23 @@ def _volume_chart(series: list[dict[str, Any]]) -> Drawing:
 def _group_series(series: list[dict[str, Any]], max_groups: int = 12) -> list[dict[str, Any]]:
     if not series:
         return []
-    group_size = max(1, ceil(len(series) / max_groups))
-    grouped: list[dict[str, Any]] = []
-    for index in range(0, len(series), group_size):
-        items = series[index : index + group_size]
-        first_timestamp = str(items[0].get("timestamp") or "")
-        try:
-            label = datetime.fromisoformat(first_timestamp).strftime("%d/%m")
-        except ValueError:
-            label = str(index + 1)
-        grouped.append(
-            {
-                "label": label,
-                "calls": sum(int(item.get("calls") or 0) for item in items),
-                "handoffs": sum(int(item.get("handoffs") or 0) for item in items),
-            }
-        )
+    daily: dict[str, dict[str, int]] = {}
+    for point in series:
+        day = _date_time(point["timestamp"])[:5]
+        counts = daily.setdefault(day, {"calls": 0, "handoffs": 0})
+        for key in counts:
+            counts[key] += int(point.get(key) or 0)
+
+    days = list(daily)
+    size = ceil(len(days) / max_groups)
+    grouped = []
+    for index in range(0, len(days), size):
+        interval = days[index:index + size]
+        grouped.append({
+            "label": interval[0],
+            "calls": sum(daily[day]["calls"] for day in interval),
+            "handoffs": sum(daily[day]["handoffs"] for day in interval),
+        })
     return grouped
 
 
@@ -456,15 +458,15 @@ def _financial_metrics(summary: dict[str, Any]) -> list[tuple[str, str, str, col
     has_cost = bool(summary["calls_with_cost"])
     has_duration = bool(summary["calls_with_duration"])
     return [
-        ("Custo total em USD", _currency(float(summary["total_cost_usd"])) if has_cost else "Sem custos",
+        ("Custo total em USD", _currency(float(summary["total_cost_usd"])) if has_cost else "Sem dados",
          f"{_number(int(summary['calls_with_cost']))} chamadas com custo reportado", BLUE),
         ("Custo convertido em BRL",
          _currency_brl(float(summary["total_cost_brl"])) if has_cost and summary["total_cost_brl"] is not None else "Indisponível",
          "PTAX de venda por data da chamada", BLUE),
-        ("Custo médio por chamada", _currency(float(summary["avg_cost_per_call_usd"])) if has_cost else "Sem custos",
+        ("Custo médio por chamada", _currency(float(summary["avg_cost_per_call_usd"])) if has_cost else "Sem dados",
          "média das chamadas com custo em USD", BLUE),
         ("Cobertura de custos", _percent(int(summary["calls_with_cost"]), int(summary["vapi_calls"])) if summary["vapi_calls"] else "Sem chamadas",
-         f"{_number(int(summary['calls_without_cost']))} chamadas Vapi sem custo", AMBER),
+         f"{_number(int(summary['calls_without_cost']))} chamadas sem custo informado", AMBER),
         ("Duração total", _duration_seconds(float(summary["total_duration_seconds"])) if has_duration else "Sem duração",
          f"{_number(int(summary['calls_with_duration']))} chamadas com duração", NAVY),
         ("Duração média", _duration_seconds(float(summary["avg_duration_seconds"])) if has_duration else "Sem duração",
@@ -616,7 +618,7 @@ def _draw_page_chrome(canvas, document) -> None:
     canvas.setFillColor(MUTED)
     canvas.setFont("Helvetica", 7.5)
     canvas.drawString(18 * mm, 8 * mm, "Integrix Ops Console - dados operacionais agregados")
-    canvas.drawRightString(page_width - 18 * mm, 8 * mm, f"Pagina {canvas.getPageNumber()}")
+    canvas.drawRightString(page_width - 18 * mm, 8 * mm, f"Página {canvas.getPageNumber()}")
     canvas.restoreState()
 
 
@@ -629,9 +631,9 @@ def _executive_summary(
     if total_calls == 0:
         return "Não há chamadas concluídas para os filtros e período selecionados."
     return (
-        f"Foram analisadas <b>{_number(total_calls)} chamadas</b>, com <b>{_percent(automatic_calls, total_calls)}</b> "
-        f"de resolução automática e <b>{_percent(handoff_calls, total_calls)}</b> de transferência humana. "
-        f"A saúde operacional do período está em <b>{escape(_health_label(str(health['health_state'])))}</b>."
+        f"De <b>{_number(total_calls)}</b> chamadas, o agente resolveu <b>{_number(automatic_calls)}</b> "
+        f"e transferiu <b>{_number(handoff_calls)}</b> para a equipe humana. "
+        f"Estado da operação: <b>{escape(_health_label(str(health['health_state'])))}</b>."
     )
 
 
@@ -649,7 +651,9 @@ def _number(value: int) -> str:
 
 
 def _percent(part: int, total: int) -> str:
-    rate = (part / total * 100) if total else 0.0
+    if not total:
+        return "Sem dados"
+    rate = part / total * 100
     return f"{rate:.1f}%".replace(".", ",")
 
 
