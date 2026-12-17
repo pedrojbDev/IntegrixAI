@@ -17,6 +17,8 @@ export type OpsUser = SessionPrincipal & {
   updatedAt: string
 }
 
+export type DashboardFilterOption = { id: string; name: string }
+
 export type DashboardFilters = {
   window: WindowKey
   startDate?: string

@@ -1,15 +1,22 @@
-import { FileDown, RefreshCw, Search, Zap } from "lucide-react"
+import { FileDown, RefreshCw, Zap } from "lucide-react"
 import { useRef, useState } from "react"
 
+import { DashboardPicker } from "@/components/filters/dashboard-picker"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { WINDOW_OPTIONS } from "@/lib/api/filters"
 import { REPORT_PERIOD_OPTIONS } from "@/lib/api/reports"
-import type { DashboardFilters, ReportPeriodDays } from "@/types/dashboard"
+import type { DashboardFilterOption, DashboardFilters, ReportPeriodDays } from "@/types/dashboard"
 
 type DashboardFilterBarProps = {
   filters: DashboardFilters
+  assistants: DashboardFilterOption[]
+  assistantsStatus: "pending" | "error" | "success"
+  tenants: DashboardFilterOption[]
+  tenantsStatus: "pending" | "error" | "success"
+  globalAllowed: boolean
+  scopeReady: boolean
   onChange: (filters: DashboardFilters) => void
   onRefresh: () => void
   onSync: () => void
@@ -18,11 +25,16 @@ type DashboardFilterBarProps = {
   syncing?: boolean
   exporting?: boolean
   isAdmin: boolean
-  allowedTenants: string[]
 }
 
 export function DashboardFilterBar({
   filters,
+  assistants,
+  assistantsStatus,
+  tenants,
+  tenantsStatus,
+  globalAllowed,
+  scopeReady,
   onChange,
   onRefresh,
   onSync,
@@ -31,13 +43,18 @@ export function DashboardFilterBar({
   syncing,
   exporting,
   isAdmin,
-  allowedTenants,
 }: DashboardFilterBarProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [reportPeriodDays, setReportPeriodDays] = useState<ReportPeriodDays>(30)
   const [startDate, setStartDate] = useState(filters.startDate || "")
   const [endDate, setEndDate] = useState(filters.endDate || "")
   const [dateError, setDateError] = useState("")
+  const assistantId = filters.assistantId?.trim() || ""
+  const selectedAssistant = assistants.find((assistant) => assistant.id === assistantId)
+  const selectedLabel = selectedAssistant?.name || (assistantId ? "Assistente selecionado" : "Visão geral da operação")
+  const tenantId = filters.tenantId?.trim() || ""
+  const tenantLabel = tenants.find((tenant) => tenant.id === tenantId)?.name || tenantId
+    || (globalAllowed ? "Todas as organizações" : "Selecionar organização")
 
   function applyDates() {
     const days = (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86400000
@@ -77,37 +94,27 @@ export function DashboardFilterBar({
               ))}
             </Select>
           </label>
-          <label className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Organização</span>
-            {isAdmin ? (
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                <Input
-                  className="pl-9"
-                  placeholder="ID da organização"
-                  value={filters.tenantId || ""}
-                  onChange={(event) => onChange({ ...filters, tenantId: event.target.value })}
-                />
-              </div>
-            ) : (
-              <Select
-                value={filters.tenantId || ""}
-                onChange={(event) => onChange({ ...filters, tenantId: event.target.value })}
-              >
-                {allowedTenants.map((tenantId) => (
-                  <option key={tenantId} value={tenantId}>{tenantId}</option>
-                ))}
-              </Select>
-            )}
-          </label>
-          <label className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Assistente</span>
-            <Input
-              placeholder="Todos os assistentes"
-              value={filters.assistantId || ""}
-              onChange={(event) => onChange({ ...filters, assistantId: event.target.value })}
-            />
-          </label>
+          <DashboardPicker
+            label="Organização"
+            title="Selecione uma organização"
+            value={tenantId}
+            valueLabel={tenantLabel}
+            options={globalAllowed ? [{ id: "", name: "Todas as organizações" }, ...tenants] : tenants}
+            status={tenantsStatus}
+            emptyMessage="Nenhuma organização disponível."
+            onSelect={(id) => onChange({ ...filters, tenantId: id || undefined })}
+          />
+          <DashboardPicker
+            label="Assistente"
+            title="Selecione um assistente"
+            value={assistantId}
+            valueLabel={scopeReady ? selectedLabel : "Escolha primeiro a organização"}
+            options={scopeReady ? [{ id: "", name: "Visão geral da operação" }, ...assistants] : []}
+            status={assistantsStatus}
+            emptyMessage="Nenhum assistente disponível."
+            disabled={!scopeReady}
+            onSelect={(id) => onChange({ ...filters, assistantId: id || undefined })}
+          />
         </div>
         <div className="flex flex-wrap gap-2">
           <Button className="flex-1 px-3 xl:flex-none" disabled={refreshing} onClick={onRefresh} type="button" variant="outline">
@@ -120,7 +127,7 @@ export function DashboardFilterBar({
               {syncing ? "Sincronizando…" : "Sincronizar custos"}
             </Button>
           ) : null}
-          <Button className="flex-1 xl:flex-none" disabled={exporting} type="button" onClick={() => {
+          <Button className="flex-1 xl:flex-none" disabled={exporting || !scopeReady} type="button" onClick={() => {
             const matching = REPORT_PERIOD_OPTIONS.find(option => filters.window === `${option.value}d`)
             setReportPeriodDays(matching?.value ?? 30)
             dialog.current?.showModal()
@@ -134,9 +141,9 @@ export function DashboardFilterBar({
           <p className="mt-1 text-sm text-muted-foreground">Atendimento, custos e desempenho das ferramentas.</p>
           <dl className="my-5 space-y-2 border-y py-4 text-sm">
             <dt className="text-xs text-muted-foreground">Organização</dt>
-            <dd className="break-all">{filters.tenantId?.trim() || "Visão global, se autorizada"}</dd>
+            <dd className="break-words">{tenantLabel}</dd>
             <dt className="text-xs text-muted-foreground">Assistente</dt>
-            <dd className="break-all">{filters.assistantId?.trim() || "Todos"}</dd>
+            <dd className="break-words">{selectedLabel}</dd>
           </dl>
           <label className="space-y-2 text-sm font-medium">
             Período do PDF

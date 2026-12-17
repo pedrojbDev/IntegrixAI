@@ -1,6 +1,6 @@
 import { LogOut, Moon, Sun } from "lucide-react"
 import { isApiError } from "@/lib/api/errors"
-import { useIsFetching, useQueryClient } from "@tanstack/react-query"
+import { useIsFetching, useQueryClient, type QueryFilters } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { useTheme } from "@/app/providers/theme-provider"
 import { useLogoutMutation, useSessionQuery } from "@/features/auth/use-auth"
 import { useDashboardPreferences } from "@/features/shared-dashboard/dashboard-preferences"
-import { useOperationalReportMutation, useSyncCostsMutation } from "@/hooks/use-dashboard-queries"
+import { useDashboardAssistantsQuery, useDashboardTenantsQuery, useOperationalReportMutation, useSyncCostsMutation } from "@/hooks/use-dashboard-queries"
 
 function titleFromPath(pathname: string) {
   if (pathname.includes("diagnostics")) {
@@ -39,17 +39,26 @@ export function AppShell() {
   const [notice, setNotice] = useState<{ tone: "success" | "error"; message: string } | null>(null)
   const principal = session.data?.authenticated ? session.data.principal : null
   const isAdmin = principal?.role === "platform_admin"
+  const tenants = useDashboardTenantsQuery(principal?.id)
+  const globalAllowed = tenants.data?.globalAllowed === true
+  const tenantId = filters.tenantId?.trim()
+  const tenantAllowed = Boolean(tenantId && (isAdmin || principal?.tenantIds.includes(tenantId)))
+  const scopeReady = tenantAllowed || (!tenantId && globalAllowed)
+  const assistants = useDashboardAssistantsQuery(scopeReady ? principal?.id : undefined, tenantId)
+  const isUserAdministration = location.pathname.includes("/admin/users")
 
   useEffect(() => {
     setLastRoute(location.pathname)
   }, [location.pathname, setLastRoute])
 
   useEffect(() => {
-    if (!principal || principal.role === "platform_admin" || !principal.tenantIds.length) return
-    if (!filters.tenantId || !principal.tenantIds.includes(filters.tenantId)) {
-      setFilters({ ...filters, tenantId: principal.tenantIds[0] })
+    if (!principal || scopeReady) return
+    const visibleTenants = tenants.data?.items
+    const onlyTenant = visibleTenants?.length === 1 ? visibleTenants[0].id : undefined
+    if (onlyTenant || tenantId) {
+      setFilters({ ...filters, tenantId: onlyTenant, assistantId: undefined })
     }
-  }, [filters, principal, setFilters])
+  }, [filters, principal, scopeReady, setFilters, tenantId, tenants.data])
 
   useEffect(() => {
     if (!notice) return
@@ -58,6 +67,8 @@ export function AppShell() {
   }, [notice])
 
   function refreshPage() {
+    void queryClient.invalidateQueries({ queryKey: ["dashboard-tenants"] })
+    void queryClient.invalidateQueries({ queryKey: ["assistants"] })
     window.dispatchEvent(new CustomEvent("ops-refresh-active-page"))
   }
 
@@ -66,15 +77,18 @@ export function AppShell() {
     navigate("/login", { replace: true })
   }
 
-  async function handleFilterChange(nextFilters: typeof filters) {
-    if (nextFilters.tenantId !== filters.tenantId) {
-      await queryClient.cancelQueries()
-      queryClient.removeQueries({
+  function handleFilterChange(nextFilters: typeof filters) {
+    if (nextFilters.tenantId?.trim() !== tenantId) {
+      const scopedQueries: QueryFilters = {
         predicate: (query) =>
-          ["health", "overview", "costs", "tools", "resilience", "audit-summary", "audit-recent"].includes(
+          ["assistants", "health", "overview", "costs", "tools", "resilience", "audit-summary", "audit-recent"].includes(
             String(query.queryKey[0]),
           ),
-      })
+      }
+      void queryClient.cancelQueries(scopedQueries)
+      queryClient.removeQueries(scopedQueries)
+      setFilters({ ...nextFilters, assistantId: undefined })
+      return
     }
     setFilters(nextFilters)
   }
@@ -105,6 +119,12 @@ export function AppShell() {
         </header>
         <DashboardFilterBar
           filters={filters}
+          assistants={assistants.data ?? []}
+          assistantsStatus={assistants.status}
+          tenants={tenants.data?.items ?? []}
+          tenantsStatus={tenants.status}
+          globalAllowed={globalAllowed}
+          scopeReady={scopeReady}
           onChange={handleFilterChange}
           onRefresh={refreshPage}
           onSync={() =>
@@ -140,7 +160,6 @@ export function AppShell() {
           syncing={syncMutation.isPending}
           exporting={reportMutation.isPending}
           isAdmin={isAdmin}
-          allowedTenants={principal?.tenantIds || []}
         />
         {notice ? (
           <div
@@ -155,7 +174,9 @@ export function AppShell() {
           </div>
         ) : null}
         <main className="min-w-0 flex-1 px-4 py-4 lg:px-6">
-          <Outlet />
+          {scopeReady || isUserAdministration ? <Outlet /> : (
+            <p className="text-sm text-muted-foreground">Selecione uma organização para ver as métricas.</p>
+          )}
         </main>
       </div>
       <MobileNavigation isAdmin={isAdmin} />

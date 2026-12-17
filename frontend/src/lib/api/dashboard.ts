@@ -3,7 +3,20 @@ import type { DashboardFilters } from "@/types/dashboard"
 import { mapCosts, mapHealth, mapOverview, mapResilience, mapTool } from "./adapters"
 import { apiRequest } from "./client"
 import { dashboardParams } from "./filters"
-import { costsSchema, healthSchema, overviewSchema, resilienceSchema, toolsSchema } from "./schemas"
+import { costsSchema, dashboardAssistantsSchema, dashboardTenantsSchema, healthSchema, overviewSchema, resilienceSchema, toolsSchema } from "./schemas"
+
+export async function fetchDashboardTenants() {
+  const payload = await apiRequest("/ops/dashboard/tenants", { schema: dashboardTenantsSchema })
+  return { items: payload.items, globalAllowed: payload.global_allowed }
+}
+
+export async function fetchDashboardAssistants(tenantId?: string) {
+  const payload = await apiRequest("/ops/dashboard/assistants", {
+    params: { tenant_id: tenantId },
+    schema: dashboardAssistantsSchema,
+  })
+  return payload.items
+}
 
 export async function fetchHealth(filters: DashboardFilters) {
   const payload = await apiRequest("/ops/dashboard/health", {

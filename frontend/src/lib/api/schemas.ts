@@ -20,6 +20,11 @@ const numeric = z.coerce.number().catch(0)
 const nullableNumeric = z.coerce.number().nullable().catch(null)
 const nullableString = z.string().nullable().catch(null)
 
+const dashboardFilterOptions = z.array(z.object({ id: z.string().min(1), name: z.string().min(1) }))
+
+export const dashboardAssistantsSchema = z.object({ items: dashboardFilterOptions })
+export const dashboardTenantsSchema = z.object({ items: dashboardFilterOptions, global_allowed: z.boolean() })
+
 export const toolPerformanceSchema = z
   .object({
     tool_name: z.string().catch("unknown"),

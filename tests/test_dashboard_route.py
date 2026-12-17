@@ -298,11 +298,117 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual("tenant_a", service.call_args.kwargs["tenant_id"])
 
+    def test_tenant_selector_lists_only_authorized_organizations_and_global_access(self) -> None:
+        from app.models.tenant import TenantRecord
+
+        with self.session_local() as session:
+            session.add_all([
+                TenantRecord(id="tenant_a", display_name="Plano Brasil Saúde", implementation_key="pbsaude"),
+                TenantRecord(id="tenant_b", display_name="Outra organização", implementation_key="pbsaude"),
+            ])
+            session.commit()
+        settings = production_settings(tenant_assistant_map={"configured-assistant": "configured-tenant"})
+        client = self._client(settings)
+        route = "/ops/dashboard/tenants"
+        self.assertEqual(401, client.get(route).status_code)
+        self._bootstrap(client)
+        admin_options = client.get(route).json()
+        self.assertFalse(admin_options["global_allowed"])
+        self.assertEqual({"tenant_a", "tenant_b", "configured-tenant"}, {item["id"] for item in admin_options["items"]})
+
+        app.dependency_overrides[get_settings] = lambda: settings.model_copy(update={"ops_allow_global_queries": True})
+        self.assertTrue(client.get(route).json()["global_allowed"])
+
+        self._create_tenant_user(tenants=("tenant_a", "legacy-tenant"))
+        client.cookies.clear()
+        client.post("/ops/session", json={"email": "client@example.com", "password": "client-password-123"})
+        self.assertEqual({
+            "global_allowed": False,
+            "items": [
+                {"id": "legacy-tenant", "name": "legacy-tenant"},
+                {"id": "tenant_a", "name": "Plano Brasil Saúde"},
+            ],
+        }, client.get(route).json())
+
+    def test_assistant_selector_combines_mapped_and_observed_assistants_in_scope(self) -> None:
+        from datetime import datetime, timezone
+
+        import httpx
+
+        from app.models.call_event import CallEvent
+        from app.models.vapi_call_cost import VapiCallCost
+
+        now = datetime.now(timezone.utc)
+        with self.session_local() as session:
+            for tenant_id, assistant_id, historical_name in (
+                ("tenant_a", "observed-a", "Nome anterior"),
+                ("tenant_a", "archived-a", "Atendimento Antigo"),
+                ("tenant_b", "foreign-b", "Histórico privado"),
+                (None, "unresolved", "Em quarentena"),
+            ):
+                session.add(VapiCallCost(
+                    call_id=assistant_id, tenant_id=tenant_id, assistant_id=assistant_id,
+                    started_at=now, raw_call_json={"assistant": {"name": historical_name}},
+                ))
+                if tenant_id is not None:
+                    session.add(CallEvent(
+                        tenant_id=tenant_id, call_id=assistant_id, tool_call_id=assistant_id,
+                        tool_name="search_providers", event_type="tool_completed", ok=True,
+                        final_state="RESOLVIDA_AUTOMATICO", created_at=now,
+                    ))
+            session.commit()
+
+        client = self._client(production_settings(
+            tenant_assistant_map={"mapped-a": "tenant_a", "mapped-b": "tenant_b"},
+            vapi_api_key="vapi-test-key",
+        ))
+        route = "/ops/dashboard/assistants"
+        self.assertEqual(401, client.get(route).status_code)
+        self._create_tenant_user()
+        client.post("/ops/session", json={"email": "client@example.com", "password": "client-password-123"})
+        directory = [
+            {"id": "mapped-a", "name": "Atendimento Geral", "private_config": "never returned"},
+            {"id": "observed-a", "name": "Rede Credenciada"},
+            {"id": "mapped-b", "name": "Outro tenant"},
+            {"id": "foreign-b", "name": "Também privado"},
+            {"id": "unmapped-no-history", "name": "Sem vínculo"},
+            {"id": "unresolved", "name": "Em quarentena"},
+        ]
+        async def get_vapi_assistant(path):
+            assistant_id = path.removeprefix("assistant/")
+            item = next((entry for entry in directory if entry["id"] == assistant_id), None)
+            return httpx.Response(200 if item else 404, json=item, request=httpx.Request("GET", f"https://api.vapi.ai/{path}"))
+
+        with patch("app.core.ops.assistant_catalog.httpx.AsyncClient.get", side_effect=get_vapi_assistant) as directory_request:
+            self.assertEqual(403, client.get(f"{route}?tenant_id=tenant_b").status_code)
+            directory_request.assert_not_called()
+            response = client.get(route)
+            self.assertEqual(200, response.status_code)
+            self.assertEqual({"items": [
+                {"id": "archived-a", "name": "Atendimento Antigo"},
+                {"id": "mapped-a", "name": "Atendimento Geral"},
+                {"id": "observed-a", "name": "Rede Credenciada"},
+            ]}, response.json())
+            self.assertEqual({"assistant/archived-a", "assistant/mapped-a", "assistant/observed-a"}, {
+                request.args[0] for request in directory_request.call_args_list
+            })
+
+        with patch("app.core.ops.assistant_catalog.httpx.AsyncClient.get", side_effect=httpx.ConnectError("unavailable")):
+            fallback = client.get(route)
+        self.assertEqual(200, fallback.status_code)
+        self.assertEqual("Nome anterior", next(
+            item["name"] for item in fallback.json()["items"] if item["id"] == "observed-a"
+        ))
+        overview = "/ops/dashboard/overview"
+        self.assertEqual(2, client.get(overview).json()["kpis"]["total_calls"])
+        self.assertEqual(1, client.get(f"{overview}?assistant_id=observed-a").json()["kpis"]["total_calls"])
+
     def test_admin_global_scope_requires_explicit_flag(self) -> None:
         client = self._client()
         self._bootstrap(client)
         required = client.get("/ops/dashboard/overview")
         self.assertEqual(400, required.status_code)
+        self.assertEqual(400, client.get("/ops/dashboard/assistants").status_code)
 
         app.dependency_overrides[get_settings] = lambda: production_settings(
             ops_allow_global_queries=True
@@ -310,6 +416,7 @@ class DashboardRouteTests(unittest.TestCase):
         with patch("app.api.routes.ops.get_overview", return_value={"global": True}):
             allowed = client.get("/ops/dashboard/overview")
         self.assertEqual(200, allowed.status_code)
+        self.assertEqual(200, client.get("/ops/dashboard/assistants").status_code)
 
     def test_dashboard_endpoints_accept_extended_windows(self) -> None:
         for endpoint in ("overview", "costs", "tools", "health", "resilience"):

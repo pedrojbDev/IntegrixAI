@@ -2,10 +2,31 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { fetchAuditRecent, fetchAuditSummary } from "@/lib/api/audit"
 import { syncCosts } from "@/lib/api/costs"
-import { fetchCosts, fetchHealth, fetchOverview, fetchResilience, fetchTools } from "@/lib/api/dashboard"
+import { fetchCosts, fetchDashboardAssistants, fetchDashboardTenants, fetchHealth, fetchOverview, fetchResilience, fetchTools } from "@/lib/api/dashboard"
 import { normalizeAuditFilters, normalizeDashboardFilters } from "@/lib/api/filters"
 import { downloadOperationalReport } from "@/lib/api/reports"
 import type { AuditFilters, DashboardFilters, ReportPeriodDays } from "@/types/dashboard"
+
+export function useDashboardTenantsQuery(principalId: string | undefined) {
+  return useQuery({
+    queryKey: ["dashboard-tenants", principalId],
+    queryFn: fetchDashboardTenants,
+    enabled: Boolean(principalId),
+    staleTime: 60_000,
+    retry: false,
+  })
+}
+
+export function useDashboardAssistantsQuery(principalId: string | undefined, tenantId: string | undefined) {
+  const tenant = tenantId?.trim() || undefined
+  return useQuery({
+    queryKey: ["assistants", principalId, tenant],
+    queryFn: () => fetchDashboardAssistants(tenant),
+    enabled: Boolean(principalId),
+    staleTime: 60_000,
+    retry: false,
+  })
+}
 
 export function useHealthQuery(filters: DashboardFilters) {
   const normalized = normalizeDashboardFilters(filters)
@@ -64,6 +85,7 @@ export function useSyncCostsMutation() {
     mutationFn: syncCosts,
     onSuccess: async () => {
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["assistants"] }),
         queryClient.invalidateQueries({ queryKey: ["health"] }),
         queryClient.invalidateQueries({ queryKey: ["overview"] }),
         queryClient.invalidateQueries({ queryKey: ["costs"] }),

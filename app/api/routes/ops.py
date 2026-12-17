@@ -6,6 +6,7 @@ from sqlalchemy import case, desc, func, select, tuple_
 
 from ...config import Settings, get_settings
 from ...core.metrics.service import metrics_store
+from ...core.ops.assistant_catalog import get_scoped_assistant_labels, list_assistant_options
 from ...core.ops.cost_sync_service import VapiCostSyncService
 from ...core.ops.dashboard_service import (
     METRIC_VERSION,
@@ -19,6 +20,7 @@ from ...core.ops.dashboard_service import (
     get_tools,
 )
 from ...core.ops.report_service import build_operational_report_pdf
+from ...core.ops.tenant_catalog import list_tenant_options
 from ...core.security.ops import (
     OpsPrincipal,
     authorize_tenant_scope,
@@ -502,6 +504,35 @@ async def download_operational_report(
         )
     finally:
         session.close()
+
+
+@router.get("/dashboard/tenants")
+def dashboard_tenants(
+    settings: Settings = Depends(get_settings),
+    principal: OpsPrincipal = Depends(require_ready_principal),
+) -> dict[str, bool | list[dict[str, str]]]:
+    _assert_db_enabled(settings)
+    with SessionLocal() as session:
+        return {
+            "items": list_tenant_options(
+                session, settings,
+                membership_ids=None if principal.is_platform_admin else principal.tenant_ids,
+            ),
+            "global_allowed": principal.is_platform_admin and settings.ops_allow_global_queries,
+        }
+
+
+@router.get("/dashboard/assistants")
+async def dashboard_assistants(
+    tenant_id: str | None = Query(default=None),
+    settings: Settings = Depends(get_settings),
+    principal: OpsPrincipal = Depends(require_ready_principal),
+) -> dict[str, list[dict[str, str]]]:
+    _assert_db_enabled(settings)
+    tenant_id = _authorized_tenant(principal, settings, tenant_id)
+    with SessionLocal() as session:
+        labels = get_scoped_assistant_labels(session, settings, tenant_id)
+    return {"items": await list_assistant_options(labels, settings, tenant_id)}
 
 
 @router.get("/dashboard/overview")
