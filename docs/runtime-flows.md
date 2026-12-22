@@ -96,8 +96,19 @@ conflitante ou fora dos memberships falha fechado. Preserve limites, filtros,
 CSRF, revogacao de sessao e auditoria de autorizacao.
 
 No overview, uma conclusao normal da Vapi conta como resolucao automatica,
-independentemente de o cliente ou o agente encerrar a ligacao. Handoff permanece
-um resultado separado porque exige continuidade humana.
+independentemente de o cliente ou o agente encerrar a ligacao. Desde a v6,
+chamadas encerradas por silencio (`silence-timed-out`) contam como resolvidas
+automaticamente para todos os assistentes. Uma transferencia humana bem-sucedida
+tem precedencia sobre a classificacao automatica e entra uma vez no resultado.
+
+Desde a versao v6, o total tambem inclui chamadas encerradas ja sincronizadas
+pela Vapi cujo tenant e conhecido e que ainda nao tem evento de desfecho no
+recorte. Elas entram pelo horario de inicio em `VapiCallCost.started_at`.
+Quando ja existe um evento no recorte, a classificacao deduplica por tenant
+e chamada e conserva o horario do evento para a serie. Chamadas em andamento
+sem evento de desfecho ficam fora dessa inclusao. A resolucao automatica
+segue a convencao operacional do painel, que inclui encerramentos por silencio
+sem exigir confirmacao da pessoa.
 
 As metricas do dashboard aceitam janelas moveis ou `window=custom` com
 `start_date` e `end_date` (datas inclusivas no fuso `America/Sao_Paulo`,

@@ -150,7 +150,7 @@ def build_operational_report_pdf(
         Paragraph(
             "Sucesso do agente soma resoluções automáticas e transferências bem-sucedidas. "
             "Uma transferência é um sucesso do agente, mas permanece não resolvida pelo bot. "
-            "Encerramentos normais são incluídos na resolução automática. Falhas técnicas são medidas "
+            "Encerramentos normais e por silêncio contam como resolução automática. Falhas técnicas são medidas "
             "por execução de ferramenta e podem ocorrer em chamadas depois resolvidas.", styles["explanation"]),
         PageBreak(),
         Paragraph("Custos e consumo", styles["title"]),

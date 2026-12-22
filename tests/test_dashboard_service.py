@@ -261,7 +261,72 @@ class DashboardServiceTests(unittest.TestCase):
         self.assertEqual(1, costs["summary"]["vapi_calls"])
         self.assertEqual(1.0, costs["summary"]["total_cost_usd"])
 
-    def test_v5_counts_normal_ends_as_automatic_resolutions(self) -> None:
+    def test_overview_counts_terminal_calls_without_classified_events(self) -> None:
+        start = datetime(2026, 12, 21, 3, tzinfo=timezone.utc)
+        end = start + timedelta(days=1)
+        started = start + timedelta(minutes=5)
+
+        session_local = self._session_local()
+        silence = "silence-timed-out"
+        with session_local() as session:
+            for call_id, tenant, assistant, call_start, reason in (
+                ("normal", "tenant_a", "geral", started, "customer-ended-call"),
+                ("failed-handoff", "tenant_a", "geral", started, "assistant-not-found"),
+                ("silence", "tenant_a", "geral", started, silence),
+                ("in-progress", "tenant_a", "geral", started, None),
+                ("other-assistant", "tenant_a", "rede", started, silence),
+                ("other-tenant", "tenant_b", "geral", started, silence),
+                ("unknown-tenant", None, "geral", started, silence),
+                ("outside", "tenant_a", "geral", end, silence),
+            ):
+                session.add(VapiCallCost(
+                    call_id=call_id,
+                    tenant_id=tenant,
+                    assistant_id=assistant,
+                    started_at=call_start,
+                    ended_at=call_start + timedelta(minutes=1) if reason else None,
+                    raw_call_json={"endedReason": reason},
+                ))
+            session.add_all([
+                CallEvent(
+                    tenant_id=tenant,
+                    call_id=call_id,
+                    tool_name="vapi_call_lifecycle",
+                    event_type="vapi_normal_call_completed",
+                    final_state="ENCERRADA_USUARIO",
+                    ok=True,
+                    created_at=started + timedelta(minutes=1),
+                )
+                for tenant, call_id in (("tenant_a", "normal"), ("tenant_b", "failed-handoff"))
+            ])
+            session.add(CallEvent(
+                tenant_id="tenant_a",
+                call_id="other-assistant",
+                tool_name="search_providers",
+                event_type="tool_completed",
+                final_state="EM_ANDAMENTO",
+                ok=False,
+                created_at=started + timedelta(minutes=1),
+            ))
+            session.commit()
+            kwargs = dict(window="custom", tenant_id="tenant_a", start_at=start, end_at=end)
+            general = get_overview(session, assistant_id="geral", **kwargs)
+            rede = get_overview(session, assistant_id="rede", **kwargs)
+            all_assistants = get_overview(session, assistant_id=None, **kwargs)
+
+        self.assertEqual(3, general["kpis"]["total_calls"])
+        self.assertEqual(2, general["kpis"]["automated_resolution_calls"])
+        self.assertEqual(1, general["kpis"]["normal_completion_calls"])
+        self.assertEqual(1, general["kpis"]["unresolved_calls"])
+        self.assertEqual(66.67, general["kpis"]["agent_success_rate_pct"])
+        self.assertEqual(3, sum(point["calls"] for point in general["series"]))
+        self.assertEqual(2, sum(point["automated_resolutions"] for point in general["series"]))
+        self.assertEqual(1, rede["kpis"]["total_calls"])
+        self.assertEqual(1, rede["kpis"]["automated_resolution_calls"])
+        self.assertEqual(4, all_assistants["kpis"]["total_calls"])
+        self.assertEqual(3, all_assistants["kpis"]["automated_resolution_calls"])
+
+    def test_counts_normal_ends_as_automatic_resolutions(self) -> None:
         session_local = self._session_local()
         now = datetime.now(timezone.utc)
 
@@ -324,7 +389,7 @@ class DashboardServiceTests(unittest.TestCase):
             tools = get_tools(session, window="24h", tenant_id="tenant_a", assistant_id=None)
             resilience = get_resilience(session, window="24h", tenant_id="tenant_a", assistant_id=None)
 
-        self.assertEqual("v5", overview["metric_version"])
+        self.assertEqual("v6", overview["metric_version"])
         self.assertEqual(6, overview["kpis"]["total_calls"])
         self.assertEqual(3, overview["kpis"]["automated_resolution_calls"])
         self.assertEqual(2, overview["kpis"]["successful_handoff_calls"])
@@ -413,7 +478,7 @@ class DashboardServiceTests(unittest.TestCase):
                 assistant_id="assistant_a",
             )
 
-        self.assertEqual("v5", resilience["metric_version"])
+        self.assertEqual("v6", resilience["metric_version"])
         self.assertEqual(
             {
                 "attempted_calls": 1,

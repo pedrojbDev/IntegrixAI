@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, case, func, select, tuple_
+from sqlalchemy import and_, case, func, literal, select, tuple_
 from sqlalchemy.orm import Session
 
 from ...models.call_event import CallEvent
@@ -37,9 +37,11 @@ WINDOW_BUCKET_MINUTES = {
 SYNC_FRESH_SECONDS = 15 * 60
 SYNC_DELAY_SECONDS = 60 * 60
 METRIC_VERSION = "v5"
+CALL_OUTCOME_METRIC_VERSION = "v6"
 HANDOFF_TOOL_NAME = "handoff_human"
 NATIVE_HANDOFF_EVENT_TYPE = "vapi_native_transfer_completed"
 NORMAL_COMPLETION_EVENT_TYPE = "vapi_normal_call_completed"
+SILENCE_END_REASON = "silence-timed-out"
 TECHNICAL_ERROR_CODES = frozenset({
     "TIMEOUT", "UPSTREAM_503", "UPSTREAM_AUTH", "UPSTREAM_TIMEOUT",
     "UPSTREAM_NETWORK", "UPSTREAM_5XX", "UPSTREAM_UNEXPECTED",
@@ -514,16 +516,49 @@ def get_overview(
         avg_duration_ms = 0.0
         series_rows: list[tuple[datetime | None, int, int, int]] = []
     else:
-        series_rows = session.execute(
-            select(
-                outcomes.c.first_event_at,
-                outcomes.c.successful_handoff,
-                outcomes.c.automatic_resolution,
-                outcomes.c.normal_completion,
-            )
-            .select_from(outcomes)
-            .order_by(outcomes.c.first_event_at.asc())
-        ).all()
+        outcome_events = select(outcomes).cte("overview_outcome_events")
+        ended_by_silence = VapiCallCost.raw_call_json["endedReason"].as_string() == SILENCE_END_REASON
+        terminal_calls = [
+            VapiCallCost.started_at >= since,
+            VapiCallCost.started_at < until,
+            VapiCallCost.ended_at.is_not(None),
+            VapiCallCost.tenant_id.is_not(None),
+        ]
+        if tenant_id:
+            terminal_calls.append(VapiCallCost.tenant_id == tenant_id)
+        if assistant_id:
+            terminal_calls.append(VapiCallCost.assistant_id == assistant_id)
+
+        classified = select(
+            outcome_events.c.first_event_at,
+            outcome_events.c.successful_handoff,
+            case((ended_by_silence, 1), else_=outcome_events.c.automatic_resolution)
+            .label("automatic_resolution"),
+            outcome_events.c.normal_completion,
+        ).outerjoin(
+            VapiCallCost,
+            and_(
+                outcome_events.c.tenant_id == VapiCallCost.tenant_id,
+                outcome_events.c.call_id == VapiCallCost.call_id,
+                *terminal_calls,
+                ended_by_silence,
+            ),
+        )
+        # A terminal call can end without either a tool event or a normal
+        # completion, for example when Vapi cannot activate a handoff target.
+        unclassified = select(
+            VapiCallCost.started_at.label("first_event_at"),
+            literal(0).label("successful_handoff"),
+            case((ended_by_silence, 1), else_=0).label("automatic_resolution"),
+            literal(0).label("normal_completion"),
+        ).where(
+            *terminal_calls,
+            ~select(outcome_events.c.call_id).where(
+                outcome_events.c.tenant_id == VapiCallCost.tenant_id,
+                outcome_events.c.call_id == VapiCallCost.call_id,
+            ).exists(),
+        )
+        series_rows = session.execute(classified.union_all(unclassified)).all()
         summary = _summarize_call_outcomes(series_rows)
         total_calls = summary["total_calls"]
         successful_handoff_calls = summary["successful_handoff_calls"]
@@ -591,7 +626,7 @@ def get_overview(
     ]
 
     return {
-        "metric_version": METRIC_VERSION,
+        "metric_version": CALL_OUTCOME_METRIC_VERSION,
         "window": window,
         "since": since.isoformat(),
         "tenant_id": tenant_id,
@@ -1086,7 +1121,7 @@ def get_health(
     )[:3]
 
     return {
-        "metric_version": METRIC_VERSION,
+        "metric_version": overview["metric_version"],
         "window": window,
         "since": since.isoformat(),
         "tenant_id": tenant_id,
@@ -1348,7 +1383,7 @@ def get_resilience(
     business_error_tools.sort(key=lambda item: (item["retries"], item["scopes"]), reverse=True)
 
     return {
-        "metric_version": METRIC_VERSION,
+        "metric_version": overview["metric_version"],
         "window": window,
         "since": since.isoformat(),
         "tenant_id": tenant_id,
