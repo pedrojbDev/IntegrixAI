@@ -12,7 +12,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null)
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
-    return window.localStorage.getItem("ops-dashboard:theme") === "light" ? "light" : "dark"
+    return window.localStorage.getItem("ops-dashboard:theme") === "dark" ? "dark" : "light"
   })
 
   useEffect(() => {

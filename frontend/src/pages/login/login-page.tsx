@@ -1,10 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod"
-import { KeyRound, ShieldCheck } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useForm } from "react-hook-form"
 import { useLocation, useNavigate } from "react-router-dom"
 import { z } from "zod"
 
+import { DashboardBrand } from "@/components/brand/dashboard-brand"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -52,20 +52,18 @@ export function LoginPage() {
     : null
 
   return (
-    <main className="grid min-h-screen place-items-center bg-background p-4 dashboard-grid">
-      <Card className="w-full max-w-md bg-card/95 shadow-xl shadow-black/5">
-        <CardHeader>
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            {bootstrapMode ? <ShieldCheck className="h-5 w-5" aria-hidden="true" /> : <KeyRound className="h-5 w-5" aria-hidden="true" />}
-          </div>
-          <CardTitle className="text-xl">{bootstrapMode ? "Criar primeiro administrador" : "Acesso operacional"}</CardTitle>
+    <main className="dashboard-auth-background grid min-h-screen place-items-center p-4">
+      <Card className="w-full max-w-md overflow-hidden rounded-xl shadow-xl shadow-primary/10">
+        <DashboardBrand className="dashboard-brand-surface border-b-2 border-[#00c1d5] px-5 py-5 sm:px-7" />
+        <CardHeader className="sm:px-7 sm:pt-7">
+          <CardTitle className="text-xl">{bootstrapMode ? "Criar primeiro administrador" : "Acesse o painel de métricas"}</CardTitle>
           <CardDescription>
             {bootstrapMode
               ? "Disponível somente enquanto nenhum administrador existir."
-              : "Entre com seu usuário administrativo ou acesso de cliente."}
+              : "Entre com seu e-mail e senha."}
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="sm:px-7 sm:pb-6">
           {bootstrapMode ? (
             <form className="space-y-4" onSubmit={bootstrapForm.handleSubmit((values) => bootstrapMutation.mutateAsync(values))}>
               <Field label="Email" error={bootstrapForm.formState.errors.email?.message}>
