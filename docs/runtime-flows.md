@@ -119,6 +119,16 @@ tentativas de erro usam `ToolBusinessErrorAttempt.updated_at`; dados recebidos
 tardiamente aparecem quando as consultas sao atualizadas.
 O relatorio PDF conserva sua selecao independente de periodo.
 
+O mapa `VAPI_QUESTION_QUALITY_OUTPUTS` vincula cada assistente ao identificador
+da analise pos-ligacao. O painel usa chamadas iniciadas no recorte e mostra a
+cobertura dessa medicao. Dúvidas respondidas usa respostas completas sobre a
+soma de completas, parciais e sem resposta. A resolutividade soma as resolucoes
+automaticas com os pedidos iniciais por atendimento humano cuja transferencia
+conectou, contando cada chamada uma vez. A sincronizacao guarda a categoria e
+o indicador de transferencia confirmada quando consegue atribuir a conversa a
+um unico assistente. Os campos da analise ficam disponiveis apos a sincronizacao
+dos resultados da Vapi.
+
 ## Relatório diário por e-mail
 
 Quando `DAILY_REPORT_ENABLED=true`, cada worker inicia um verificador em

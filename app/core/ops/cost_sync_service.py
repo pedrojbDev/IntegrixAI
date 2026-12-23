@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import httpx
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -30,6 +30,7 @@ log = get_logger()
 COST_SYNC_ADVISORY_LOCK_ID = 732_118_408
 MINIMUM_SLICE_SECONDS = 1
 COMPONENT_NAMES = ("transport", "stt", "llm", "tts", "vapi", "analysis", "other")
+QUESTION_QUALITY_KEY = "questionQualityV1"
 _SENSITIVE_VAPI_SNAPSHOT_KEYS = frozenset(
     {
         "artifact",
@@ -42,6 +43,8 @@ _SENSITIVE_VAPI_SNAPSHOT_KEYS = frozenset(
         "stereorecordingurl",
         "messages",
         "cpf",
+        "structuredoutputs",
+        QUESTION_QUALITY_KEY.lower(),
     }
 )
 
@@ -379,6 +382,10 @@ class VapiCostSyncService:
         tenant_id = None if tenant_rejected else resolution.tenant_id
         cost_total, breakdown, components = self._extract_cost(raw)
         turn_latency_average_ms, assistant_interruptions = self._extract_voice_quality_metrics(raw)
+        snapshot = self._sanitize_call_snapshot(raw)
+        quality = self._extract_question_quality(raw, tenant_id, assistant_id)
+        if quality is not None:
+            snapshot[QUESTION_QUALITY_KEY] = quality
         return ParsedCallCost(
             call_id=call_id,
             tenant_id=tenant_id,
@@ -395,11 +402,54 @@ class VapiCostSyncService:
             cost_total_usd=cost_total,
             cost_breakdown_json=breakdown,
             components=components,
-            raw_call_json=self._sanitize_call_snapshot(raw),
+            raw_call_json=snapshot,
             identity_evidence=identity_evidence,
             turn_latency_average_ms=turn_latency_average_ms,
             assistant_interruptions=assistant_interruptions,
         )
+
+    def _extract_question_quality(
+        self, raw: dict[str, Any], tenant_id: str | None, assistant_id: str | None,
+    ) -> dict[str, Any] | None:
+        if not tenant_id or not assistant_id or raw.get("type") != "inboundPhoneCall":
+            return None
+        if self.settings.tenant_assistant_map.get(assistant_id) != tenant_id:
+            return None
+        output_id = self.settings.vapi_question_quality_outputs.get(assistant_id)
+        artifact = raw.get("artifact")
+        if not output_id or not isinstance(artifact, dict):
+            return None
+
+        # A context reset at a handoff can hide the first request from the evaluator.
+        activations = artifact.get("assistantActivations")
+        if (
+            not isinstance(activations, list)
+            or len(activations) != 1
+            or not isinstance(activations[0], dict)
+            or activations[0].get("assistantId") != assistant_id
+        ):
+            return None
+        outputs = artifact.get("structuredOutputs")
+        output = outputs.get(output_id) if isinstance(outputs, dict) else None
+        labels = output.get("result") if isinstance(output, dict) else None
+        if not isinstance(labels, dict):
+            return None
+        intent = labels.get("initial_intent")
+        answer = labels.get("answer_outcome")
+        if (
+            intent not in ("human", "question", "no_request", "unknown")
+            or answer not in ("answered", "partial", "unanswered", "not_applicable", "unknown")
+        ):
+            return None
+        transfers = artifact.get("transfers")
+        connected = isinstance(transfers, list) and any(
+            isinstance(transfer, dict) and transfer.get("status") == "connected"
+            for transfer in transfers
+        )
+        return {
+            "answer_outcome": answer,
+            "initial_human_connected": intent == "human" and connected,
+        }
 
     def _upsert_cost_batch(
         self,
@@ -601,6 +651,19 @@ class VapiCostSyncService:
                 excluded.voice_call_id,
                 VapiCallCost.voice_call_id,
             )
+            previous_quality = VapiCallCost.raw_call_json[QUESTION_QUALITY_KEY]
+            update_values["raw_call_json"] = case(
+                (
+                    (excluded.raw_call_json[QUESTION_QUALITY_KEY].as_string().is_(None))
+                    & previous_quality.as_string().is_not(None)
+                    & (VapiCallCost.assistant_id == excluded.assistant_id)
+                    & (VapiCallCost.tenant_id == excluded.tenant_id),
+                    excluded.raw_call_json.op("||")(
+                        func.jsonb_build_object(QUESTION_QUALITY_KEY, previous_quality),
+                    ),
+                ),
+                else_=excluded.raw_call_json,
+            )
             statement = insert_stmt.on_conflict_do_update(
                 index_elements=[VapiCallCost.call_id],
                 set_=update_values,
@@ -639,6 +702,14 @@ class VapiCostSyncService:
                     incoming_tenant_id=values["tenant_id"],
                 )
                 continue
+            snapshot = values["raw_call_json"]
+            if (
+                QUESTION_QUALITY_KEY not in snapshot
+                and row.assistant_id == values["assistant_id"]
+                and row.tenant_id == values["tenant_id"]
+                and QUESTION_QUALITY_KEY in (row.raw_call_json or {})
+            ):
+                values["raw_call_json"] = {**snapshot, QUESTION_QUALITY_KEY: row.raw_call_json[QUESTION_QUALITY_KEY]}
             for key, value in values.items():
                 if key != "call_id":
                     if key == "voice_call_id" and value is None and row.voice_call_id:

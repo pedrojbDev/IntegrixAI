@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import Settings
-from app.core.ops.cost_sync_service import ParsedCallCost, VapiCostSyncService
+from app.core.ops.cost_sync_service import QUESTION_QUALITY_KEY, ParsedCallCost, VapiCostSyncService
 from app.db import Base
 from app.models.ops_sync_state import OpsSyncState
 from app.models.call_event import CallEvent
@@ -48,6 +48,54 @@ class VapiCostSyncTests(unittest.TestCase):
         )
         Base.metadata.create_all(bind=engine)
         return sessionmaker(bind=engine, autocommit=False, autoflush=False)
+
+    def test_quality_keeps_only_valid_labels_and_verified_destination(self) -> None:
+        settings = production_settings(
+            tenant_assistant_map={"general": "tenant_a", "rede": "tenant_a"},
+            vapi_question_quality_outputs={"general": "quality"},
+        )
+        service = VapiCostSyncService(settings)
+        artifact = {
+            "assistantActivations": [{"assistantId": "general"}],
+            "structuredOutputs": {"quality": {"result": {
+                "initial_intent": "human", "answer_outcome": "not_applicable",
+                "transcript": "must not be retained",
+            }}},
+            "transfers": [{"status": "connected"}],
+        }
+        raw = {
+            "id": "call", "to": "+5511999999999", "type": "inboundPhoneCall",
+            "assistantId": "general", "artifact": artifact,
+            QUESTION_QUALITY_KEY: {"answer_outcome": "forged"},
+        }
+        parsed = service._parse_call(raw)
+        self.assertEqual({
+            "answer_outcome": "not_applicable", "initial_human_connected": True,
+        }, parsed.raw_call_json[QUESTION_QUALITY_KEY])
+        self.assertNotIn("artifact", parsed.raw_call_json)
+        self.assertNotIn(QUESTION_QUALITY_KEY, service._parse_call({
+            **raw, "assistantId": "rede",
+        }).raw_call_json)
+        not_connected = service._parse_call({
+            **raw, "artifact": {**artifact, "transfers": [{"status": "unconfirmed"}]},
+        })
+        self.assertFalse(not_connected.raw_call_json[QUESTION_QUALITY_KEY]["initial_human_connected"])
+        multi_agent = service._parse_call({
+            **raw, "artifact": {**artifact, "assistantActivations": [
+                {"assistantId": "general"}, {"assistantId": "rede"},
+            ]},
+        })
+        self.assertNotIn(QUESTION_QUALITY_KEY, multi_agent.raw_call_json)
+
+        session_local = self._session_local()
+        with session_local() as session:
+            now = datetime.now(timezone.utc)
+            service._upsert_cost_batch(session, [parsed], now)
+            session.commit()
+            service._upsert_cost_batch(session, [service._parse_call({**raw, "artifact": None})], now)
+            session.commit()
+            record = session.get(VapiCallCost, "call")
+            self.assertTrue(record.raw_call_json[QUESTION_QUALITY_KEY]["initial_human_connected"])
 
     def test_parse_call_keeps_resolution_and_official_cost_components(self) -> None:
         settings = Settings(

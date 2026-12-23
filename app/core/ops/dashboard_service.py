@@ -8,10 +8,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, case, func, literal, select, tuple_
 from sqlalchemy.orm import Session
 
+from ...config import get_settings
 from ...models.call_event import CallEvent
 from ...models.ops_sync_state import OpsSyncState
 from ...models.tool_invocation import ToolBusinessErrorAttempt
 from ...models.vapi_call_cost import VapiCallCost
+from .cost_sync_service import QUESTION_QUALITY_KEY
 
 DASHBOARD_TZ = ZoneInfo("America/Sao_Paulo")
 WINDOW_TO_MINUTES = {
@@ -501,7 +503,7 @@ def get_overview(
         since=since,
         until=until,
         tenant_id=tenant_id,
-        call_keys_filter=assistant_call_keys,
+        call_keys_filter=None,
     )
     tool_filters = _tool_completed_filters(
         since=since,
@@ -514,10 +516,13 @@ def get_overview(
         total_calls = automated_resolution_calls = successful_handoff_calls = 0
         normal_completion_calls = unresolved_calls = 0
         avg_duration_ms = 0.0
-        series_rows: list[tuple[datetime | None, int, int, int]] = []
+        series_rows = []
     else:
         outcome_events = select(outcomes).cte("overview_outcome_events")
         ended_by_silence = VapiCallCost.raw_call_json["endedReason"].as_string() == SILENCE_END_REASON
+        quality = VapiCallCost.raw_call_json[QUESTION_QUALITY_KEY]
+        answer_outcome = quality["answer_outcome"].as_string().label("answer_outcome")
+        requested_human = quality["initial_human_connected"].as_boolean().label("requested_human")
         terminal_calls = [
             VapiCallCost.started_at >= since,
             VapiCallCost.started_at < until,
@@ -535,13 +540,14 @@ def get_overview(
             case((ended_by_silence, 1), else_=outcome_events.c.automatic_resolution)
             .label("automatic_resolution"),
             outcome_events.c.normal_completion,
+            answer_outcome,
+            requested_human,
         ).outerjoin(
             VapiCallCost,
             and_(
                 outcome_events.c.tenant_id == VapiCallCost.tenant_id,
                 outcome_events.c.call_id == VapiCallCost.call_id,
                 *terminal_calls,
-                ended_by_silence,
             ),
         )
         # A terminal call can end without either a tool event or a normal
@@ -551,6 +557,8 @@ def get_overview(
             literal(0).label("successful_handoff"),
             case((ended_by_silence, 1), else_=0).label("automatic_resolution"),
             literal(0).label("normal_completion"),
+            answer_outcome,
+            requested_human,
         ).where(
             *terminal_calls,
             ~select(outcome_events.c.call_id).where(
@@ -598,14 +606,19 @@ def get_overview(
             "unresolved_calls": 0,
         }
     )
-    for created_at, successful_handoff, automatic_resolution, normal_completion in series_rows:
+    answer_counts = {"answered": 0, "partial": 0, "unanswered": 0}
+    classified_for_quality = initial_human_resolutions = 0
+    for created_at, successful_handoff, automatic_resolution, normal_completion, answer, requested in series_rows:
+        classified_for_quality += int(answer is not None)
+        if answer in answer_counts:
+            answer_counts[answer] += 1
+        initial_human_resolutions += int(bool(successful_handoff and requested))
         created = _ensure_utc(created_at)
         if created is None:
             continue
         bucket = _floor_bucket(created, bucket_minutes).isoformat()
         series_map[bucket]["calls"] += 1
         handoff = bool(successful_handoff)
-        automatic = bool(automatic_resolution) and not handoff
         normal = bool(normal_completion) and not handoff
         automatic = (bool(automatic_resolution) or normal) and not handoff
         if handoff:
@@ -624,6 +637,13 @@ def get_overview(
         {"timestamp": timestamp, **values}
         for timestamp, values in sorted(series_map.items())
     ]
+    settings = get_settings()
+    quality_enabled = any(
+        configured_assistant in settings.vapi_question_quality_outputs
+        and (assistant_id is None or assistant_id == configured_assistant)
+        and (tenant_id is None or tenant_id == owner)
+        for configured_assistant, owner in settings.tenant_assistant_map.items()
+    )
 
     return {
         "metric_version": CALL_OUTCOME_METRIC_VERSION,
@@ -631,6 +651,15 @@ def get_overview(
         "since": since.isoformat(),
         "tenant_id": tenant_id,
         "assistant_id": assistant_id,
+        "question_quality": {
+            "enabled": quality_enabled or bool(classified_for_quality),
+            "classified_calls": classified_for_quality,
+            "fully_answered_calls": answer_counts["answered"],
+            "partly_answered_calls": answer_counts["partial"],
+            "unanswered_calls": answer_counts["unanswered"],
+            "initial_human_resolutions": initial_human_resolutions,
+            "resolved_calls": automated_resolution_calls + initial_human_resolutions,
+        },
         "kpis": {
             "total_calls": total_calls,
             "success_calls": success_calls,

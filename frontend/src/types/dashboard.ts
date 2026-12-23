@@ -73,6 +73,15 @@ export type Health = {
 export type Overview = {
   window: WindowKey
   since: string | null
+  questionQuality?: {
+    enabled: boolean
+    classifiedCalls: number
+    fullyAnsweredCalls: number
+    partlyAnsweredCalls: number
+    unansweredCalls: number
+    initialHumanResolutions: number
+    resolvedCalls: number
+  }
   kpis: {
     totalCalls: number
     successCalls: number

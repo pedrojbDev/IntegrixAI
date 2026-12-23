@@ -7,6 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.ops.cost_sync_service import QUESTION_QUALITY_KEY
 from app.core.ops.dashboard_service import _floor_bucket, get_costs, get_health, get_overview, get_resilience, get_tools
 from app.core.ops.report_service import build_operational_report_pdf
 from app.db import Base
@@ -325,6 +326,44 @@ class DashboardServiceTests(unittest.TestCase):
         self.assertEqual(1, rede["kpis"]["automated_resolution_calls"])
         self.assertEqual(4, all_assistants["kpis"]["total_calls"])
         self.assertEqual(3, all_assistants["kpis"]["automated_resolution_calls"])
+
+    def test_resolved_initial_human_request_is_distinct_from_unanswered_question(self) -> None:
+        started = datetime.now(timezone.utc) - timedelta(minutes=5)
+        session_local = self._session_local()
+        with session_local() as session:
+            for call_id, answer, direct_human, reason in (
+                ("human-request", "not_applicable", True, "assistant-forwarded-call"),
+                ("fallback", "unanswered", False, "assistant-forwarded-call"),
+                ("silence", "not_applicable", False, "silence-timed-out"),
+                ("answered", "answered", False, "customer-ended-call"),
+            ):
+                session.add(VapiCallCost(
+                    call_id=call_id, tenant_id="tenant_a", assistant_id="geral",
+                    started_at=started, ended_at=started + timedelta(minutes=1),
+                    raw_call_json={"endedReason": reason, QUESTION_QUALITY_KEY: {
+                        "answer_outcome": answer, "initial_human_connected": direct_human,
+                    }},
+                ))
+                if reason != "silence-timed-out":
+                    normal = reason == "customer-ended-call"
+                    session.add(CallEvent(
+                        tenant_id="tenant_a", call_id=call_id, tool_name="vapi_call_lifecycle",
+                        ok=True, created_at=started,
+                        event_type="vapi_normal_call_completed" if normal else "vapi_native_transfer_completed",
+                        final_state="ENCERRADA_USUARIO" if normal else "TRANSFERIDA_HUMANO",
+                    ))
+            session.commit()
+            view = get_overview(session, window="24h", tenant_id="tenant_a", assistant_id="geral")
+            other = get_overview(session, window="24h", tenant_id="tenant_b", assistant_id="geral")
+
+        self.assertEqual(4, view["kpis"]["total_calls"])
+        self.assertEqual(2, view["kpis"]["automated_resolution_calls"])
+        self.assertEqual({
+            "enabled": True, "classified_calls": 4, "fully_answered_calls": 1,
+            "partly_answered_calls": 0, "unanswered_calls": 1,
+            "initial_human_resolutions": 1, "resolved_calls": 3,
+        }, view["question_quality"])
+        self.assertEqual(0, other["question_quality"]["classified_calls"])
 
     def test_counts_normal_ends_as_automatic_resolutions(self) -> None:
         session_local = self._session_local()

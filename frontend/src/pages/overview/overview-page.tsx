@@ -71,6 +71,10 @@ export function OverviewPage() {
   }
 
   const totalCalls = overview.kpis.totalCalls
+  const quality = overview.questionQuality
+  const evaluatedQuestions = quality
+    ? quality.fullyAnsweredCalls + quality.partlyAnsweredCalls + quality.unansweredCalls
+    : 0
   const automatedResolutionRate = rate(overview.kpis.automatedResolutionCalls, totalCalls)
   const successfulHandoffRate = rate(overview.kpis.successfulHandoffCalls, totalCalls)
   const { kpis } = overview
@@ -101,6 +105,47 @@ export function OverviewPage() {
           </div>
         ))}
       </section>
+
+      {quality?.enabled && (
+        <section aria-label="Qualidade do atendimento" className="grid gap-3 sm:grid-cols-2">
+          <Card>
+            <CardContent className="pt-4">
+              <h2 className="text-sm font-medium">Resolutividade</h2>
+              <p className="my-2 text-2xl font-semibold">
+                {totalCalls && quality.classifiedCalls ? formatPercent(rate(quality.resolvedCalls, totalCalls)) : "—"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {quality.classifiedCalls
+                  ? `${formatNumberBR(quality.resolvedCalls)} de ${formatNumberBR(totalCalls)} chamadas. Inclui ${formatNumberBR(quality.initialHumanResolutions)} pedidos iniciais por atendente com transferência concluída.`
+                  : "Aguardando análise da intenção inicial."}
+              </p>
+              {quality.classifiedCalls > 0 && quality.classifiedCalls < totalCalls && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Intenção analisada em {formatNumberBR(quality.classifiedCalls)} de {formatNumberBR(totalCalls)} chamadas.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-4">
+              <h2 className="text-sm font-medium">Dúvidas respondidas</h2>
+              <p className="my-2 text-2xl font-semibold">
+                {evaluatedQuestions ? formatPercent(rate(quality.fullyAnsweredCalls, evaluatedQuestions)) : "—"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {evaluatedQuestions
+                  ? `${formatNumberBR(quality.fullyAnsweredCalls)} de ${formatNumberBR(evaluatedQuestions)} dúvidas avaliadas receberam resposta completa.`
+                  : "Nenhuma dúvida avaliável neste período."}
+              </p>
+              {quality.classifiedCalls > 0 && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {formatNumberBR(quality.classifiedCalls)} de {formatNumberBR(totalCalls)} chamadas analisadas.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </section>
+      )}
 
       <section className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(310px,1fr)]">
         <Card className="min-w-0">

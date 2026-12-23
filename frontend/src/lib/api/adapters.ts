@@ -86,9 +86,19 @@ export function mapHealth(raw: RawHealth): Health {
 }
 
 export function mapOverview(raw: RawOverview): Overview {
+  const quality = raw.question_quality
   return {
     window: raw.window,
     since: raw.since,
+    questionQuality: quality && {
+      enabled: quality.enabled,
+      classifiedCalls: quality.classified_calls,
+      fullyAnsweredCalls: quality.fully_answered_calls,
+      partlyAnsweredCalls: quality.partly_answered_calls,
+      unansweredCalls: quality.unanswered_calls,
+      initialHumanResolutions: quality.initial_human_resolutions,
+      resolvedCalls: quality.resolved_calls,
+    },
     kpis: {
       totalCalls: raw.kpis.total_calls,
       successCalls: raw.kpis.success_calls,
