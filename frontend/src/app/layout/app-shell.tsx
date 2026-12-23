@@ -4,6 +4,7 @@ import { useIsFetching, useQueryClient, type QueryFilters } from "@tanstack/reac
 import { useEffect, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 
+import { DashboardBrand } from "@/components/brand/dashboard-brand"
 import { DashboardFilterBar } from "@/components/filters/dashboard-filter-bar"
 import { MobileNavigation, SidebarNavigation } from "@/components/navigation/navigation"
 import { Button } from "@/components/ui/button"
@@ -97,10 +98,11 @@ export function AppShell() {
     <div className="flex min-h-screen bg-background">
       <SidebarNavigation isAdmin={isAdmin} />
       <div className="flex min-w-0 flex-1 flex-col pb-16 lg:pb-0">
-        <header className="flex min-h-16 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur lg:px-6">
+        <DashboardBrand className="dashboard-brand-surface min-h-16 px-4 py-3 lg:hidden" />
+        <header className="flex min-h-16 items-center justify-between border-b border-border bg-card px-4 py-2 lg:px-6">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Operações de voz</p>
-            <h1 className="mt-1 text-xl font-semibold tracking-tight">{titleFromPath(location.pathname)}</h1>
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-primary">Operações de voz</p>
+            <h1 className="text-xl font-semibold tracking-tight">{titleFromPath(location.pathname)}</h1>
           </div>
           <div className="flex items-center gap-2">
             <Button

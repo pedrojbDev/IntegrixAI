@@ -4,72 +4,65 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --font-sans: "Geist", "Aptos", "Segoe UI", sans-serif;
     --font-mono: "Geist Mono", "Cascadia Code", monospace;
-    --background: 220 24% 8%;
-    --foreground: 210 18% 92%;
-    --card: 220 22% 11%;
-    --card-foreground: 210 18% 92%;
-    --popover: 220 22% 11%;
-    --popover-foreground: 210 18% 92%;
-    --chart-3: 207 86% 70%;
-    --primary: 162 60% 54%;
-    --primary-foreground: 170 40% 8%;
-    --secondary: 219 16% 17%;
-    --secondary-foreground: 214 16% 86%;
-    --muted: 220 16% 15%;
-    --muted-foreground: 217 11% 63%;
-    --accent: 214 28% 20%;
-    --accent-foreground: 210 18% 92%;
-    --destructive: 2 70% 58%;
-    --destructive-foreground: 0 0% 98%;
-    --success: 146 54% 48%;
-    --success-foreground: 150 42% 8%;
-    --warning: 42 82% 58%;
-    --warning-foreground: 32 50% 9%;
-    --border: 219 17% 20%;
-    --input: 219 17% 20%;
-    --ring: 162 60% 54%;
-    --radius: 0.5rem;
-  }
-
-  .light {
-    --background: 210 30% 98%;
-    --foreground: 220 20% 9%;
+    --brand-blue: 221 100% 31.4%;
+    --brand-navy: 222 80% 18%;
+    --brand-cyan: 186 100% 41.8%;
+    --background: 213 57% 97%;
+    --foreground: 223 62% 16%;
     --card: 0 0% 100%;
-    --card-foreground: 220 20% 9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 220 20% 9%;
-    --chart-3: 209 75% 43%;
-    --primary: 164 62% 34%;
-    --primary-foreground: 160 24% 96%;
-    --secondary: 210 22% 94%;
-    --secondary-foreground: 220 20% 12%;
-    --muted: 210 22% 94%;
-    --muted-foreground: 217 10% 42%;
-    --accent: 210 24% 90%;
-    --accent-foreground: 220 20% 12%;
+    --card-foreground: var(--foreground);
+    --popover: var(--card);
+    --popover-foreground: var(--foreground);
+    --chart-3: 187 100% 27%;
+    --primary: var(--brand-blue);
+    --primary-foreground: 0 0% 100%;
+    --secondary: 216 55% 93%;
+    --secondary-foreground: 222 59% 22%;
+    --muted: 215 45% 93%;
+    --muted-foreground: 218 30% 37%;
+    --accent: 215 75% 93%;
+    --accent-foreground: var(--brand-blue);
     --destructive: 2 70% 48%;
     --destructive-foreground: 0 0% 98%;
     --success: 146 54% 38%;
     --success-foreground: 150 42% 98%;
     --warning: 32 88% 37%;
     --warning-foreground: 36 30% 98%;
-    --border: 214 18% 86%;
-    --input: 214 18% 86%;
-    --ring: 164 62% 34%;
+    --border: 215 39% 87%;
+    --input: 216 37% 80%;
+    --ring: var(--primary);
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --background: 223 54% 10%;
+    --foreground: 214 55% 95%;
+    --card: 221 49% 15%;
+    --popover: var(--card);
+    --chart-3: 186 76% 57%;
+    --primary: 218 100% 79%;
+    --primary-foreground: 225 82% 17%;
+    --secondary: 220 38% 23%;
+    --secondary-foreground: 215 52% 91%;
+    --muted: 221 38% 21%;
+    --muted-foreground: 215 32% 71%;
+    --accent: 220 46% 26%;
+    --accent-foreground: 215 80% 96%;
+    --destructive: 2 70% 58%;
+    --success: 146 54% 48%;
+    --success-foreground: 150 42% 8%;
+    --warning: 42 82% 58%;
+    --warning-foreground: 32 50% 9%;
+    --border: 220 38% 27%;
+    --input: 219 31% 37%;
   }
 
   * {
     @apply border-border;
-  }
-
-  html {
-    color-scheme: dark;
-  }
-
-  html.light {
-    color-scheme: light;
   }
 
   body {
@@ -79,5 +72,19 @@
 
   ::selection {
     @apply bg-primary text-primary-foreground;
+  }
+}
+
+@layer components {
+  .dashboard-brand-surface {
+    background: linear-gradient(155deg, hsl(var(--brand-blue)), hsl(var(--brand-navy)) 34rem);
+    color: white;
+  }
+
+  .dashboard-auth-background {
+    background:
+      radial-gradient(ellipse at 12% 0%, hsl(var(--brand-blue) / 0.13), transparent 58%),
+      radial-gradient(ellipse at 94% 100%, hsl(var(--brand-cyan) / 0.12), transparent 56%),
+      hsl(var(--background));
   }
 }

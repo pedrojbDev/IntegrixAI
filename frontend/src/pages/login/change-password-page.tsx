@@ -1,9 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod"
-import { LockKeyhole } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { useNavigate } from "react-router-dom"
 import { z } from "zod"
 
+import { DashboardBrand } from "@/components/brand/dashboard-brand"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -40,16 +40,14 @@ export function ChangePasswordPage() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-background p-4 dashboard-grid">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <LockKeyhole className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <CardTitle>Defina sua senha</CardTitle>
+    <main className="dashboard-auth-background grid min-h-screen place-items-center p-4">
+      <Card className="w-full max-w-md overflow-hidden rounded-xl shadow-xl shadow-primary/10">
+        <DashboardBrand className="dashboard-brand-surface border-b-2 border-[#00c1d5] px-5 py-5 sm:px-7" />
+        <CardHeader className="sm:px-7 sm:pt-7">
+          <CardTitle className="text-xl">Defina sua senha</CardTitle>
           <CardDescription>A senha temporária precisa ser substituída antes de acessar os dados.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="sm:px-7 sm:pb-6">
           <form className="space-y-4" onSubmit={form.handleSubmit(submit)}>
             <PasswordField label="Senha temporária" error={form.formState.errors.currentPassword?.message}>
               <Input autoComplete="current-password" type="password" {...form.register("currentPassword")} />
