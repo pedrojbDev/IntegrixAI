@@ -503,7 +503,7 @@ def get_overview(
         since=since,
         until=until,
         tenant_id=tenant_id,
-        call_keys_filter=None,
+        call_keys_filter=assistant_call_keys,
     )
     tool_filters = _tool_completed_filters(
         since=since,
@@ -515,7 +515,6 @@ def get_overview(
     if outcomes is None:
         total_calls = automated_resolution_calls = successful_handoff_calls = 0
         normal_completion_calls = unresolved_calls = 0
-        avg_duration_ms = 0.0
         series_rows = []
     else:
         outcome_events = select(outcomes).cte("overview_outcome_events")
@@ -595,6 +594,7 @@ def get_overview(
         avg_duration_ms = round(float(tool_totals.avg_duration_ms or 0.0), 2)
     else:
         tool_execution_count = technical_failure_events = 0
+        avg_duration_ms = 0.0
 
     series_map: dict[str, dict[str, int]] = defaultdict(
         lambda: {
