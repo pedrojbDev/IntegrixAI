@@ -90,6 +90,13 @@ export function mapOverview(raw: RawOverview): Overview {
   return {
     window: raw.window,
     since: raw.since,
+    assistantBreakdown: raw.assistant_breakdown && {
+      items: raw.assistant_breakdown.items.map(({ assistant_id, total_calls }) => ({
+        assistantId: assistant_id,
+        totalCalls: total_calls,
+      })),
+      unassignedCalls: raw.assistant_breakdown.unassigned_calls,
+    },
     questionQuality: quality && {
       enabled: quality.enabled,
       classifiedCalls: quality.classified_calls,

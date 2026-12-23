@@ -327,6 +327,57 @@ class DashboardServiceTests(unittest.TestCase):
         self.assertEqual(4, all_assistants["kpis"]["total_calls"])
         self.assertEqual(3, all_assistants["kpis"]["automated_resolution_calls"])
 
+    def test_overview_reconciles_assistant_totals_with_events_in_the_window(self) -> None:
+        start = datetime(2026, 12, 23, 16, tzinfo=timezone.utc)
+        end = start + timedelta(minutes=15)
+        session_local = self._session_local()
+        with session_local() as session:
+            session.add_all([
+                CallEvent(
+                    tenant_id="tenant_a", call_id=call_id, tool_name="vapi_call_lifecycle",
+                    event_type="vapi_normal_call_completed", ok=True,
+                    created_at=timestamp,
+                )
+                for call_id, timestamp in (
+                    ("long-call", start),
+                    ("long-call", start + timedelta(minutes=2)),
+                    ("awaiting-sync", start + timedelta(minutes=1)),
+                    ("at-end", end),
+                )
+            ])
+            session.add_all([
+                VapiCallCost(
+                    tenant_id="tenant_a", call_id="long-call", assistant_id="geral",
+                    started_at=start - timedelta(minutes=2), ended_at=start + timedelta(minutes=1),
+                ),
+                VapiCallCost(
+                    tenant_id="tenant_b", call_id="awaiting-sync", assistant_id="rede",
+                    started_at=start, ended_at=start + timedelta(minutes=1),
+                ),
+                VapiCallCost(
+                    tenant_id="tenant_a", call_id="at-end", assistant_id="geral",
+                    started_at=start - timedelta(minutes=1), ended_at=end,
+                ),
+            ])
+            session.commit()
+            kwargs = dict(window="custom", tenant_id="tenant_a", start_at=start, end_at=end)
+            operation = get_overview(session, assistant_id=None, **kwargs)
+            general = get_overview(session, assistant_id="geral", **kwargs)
+            network = get_overview(session, assistant_id="rede", **kwargs)
+
+        self.assertEqual(2, operation["kpis"]["total_calls"])
+        self.assertEqual(1, general["kpis"]["total_calls"])
+        self.assertEqual(0, network["kpis"]["total_calls"])
+        self.assertEqual({
+            "items": [{"assistant_id": "geral", "total_calls": 1}],
+            "unassigned_calls": 1,
+        }, operation["assistant_breakdown"])
+        self.assertEqual(
+            operation["kpis"]["total_calls"],
+            general["kpis"]["total_calls"] + network["kpis"]["total_calls"]
+            + operation["assistant_breakdown"]["unassigned_calls"],
+        )
+
     def test_resolved_initial_human_request_is_distinct_from_unanswered_question(self) -> None:
         started = datetime.now(timezone.utc) - timedelta(minutes=5)
         session_local = self._session_local()
@@ -428,7 +479,7 @@ class DashboardServiceTests(unittest.TestCase):
             tools = get_tools(session, window="24h", tenant_id="tenant_a", assistant_id=None)
             resilience = get_resilience(session, window="24h", tenant_id="tenant_a", assistant_id=None)
 
-        self.assertEqual("v6", overview["metric_version"])
+        self.assertEqual("v7", overview["metric_version"])
         self.assertEqual(6, overview["kpis"]["total_calls"])
         self.assertEqual(3, overview["kpis"]["automated_resolution_calls"])
         self.assertEqual(2, overview["kpis"]["successful_handoff_calls"])
@@ -517,7 +568,7 @@ class DashboardServiceTests(unittest.TestCase):
                 assistant_id="assistant_a",
             )
 
-        self.assertEqual("v6", resilience["metric_version"])
+        self.assertEqual("v7", resilience["metric_version"])
         self.assertEqual(
             {
                 "attempted_calls": 1,

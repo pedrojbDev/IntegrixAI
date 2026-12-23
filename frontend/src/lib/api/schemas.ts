@@ -109,6 +109,10 @@ export const overviewSchema = z
   .object({
     window: z.enum(["15m", "1h", "24h", "7d", "30d", "60d", "90d", "custom"]).catch("24h"),
     since: nullableString,
+    assistant_breakdown: z.object({
+      items: z.array(z.object({ assistant_id: z.string(), total_calls: z.number() })),
+      unassigned_calls: z.number(),
+    }).optional(),
     question_quality: z.object({
       enabled: z.boolean(),
       classified_calls: z.number(),

@@ -330,6 +330,30 @@ class DashboardRouteTests(unittest.TestCase):
             ],
         }, client.get(route).json())
 
+    def test_tenant_selector_hides_pbsaude_typo_only_in_canonical_scope(self) -> None:
+        from app.models.tenant import TenantRecord
+
+        with self.session_local() as session:
+            session.add(TenantRecord(id="pbsaude", display_name="PB Saúde", implementation_key="pbsaude"))
+            session.commit()
+        client = self._client(production_settings(tenant_phone_number_map={"phone-id": "pbasude"}))
+        route = "/ops/dashboard/tenants"
+        self._bootstrap(client)
+        self.assertEqual([
+            {"id": "pbsaude", "name": "PB Saúde"},
+            {"id": "tenant_a", "name": "tenant_a"},
+        ], client.get(route).json()["items"])
+
+        with self.session_local() as session:
+            session.add(TenantRecord(id="pbasude", display_name="PB Saúde antiga", implementation_key="pbsaude"))
+            session.commit()
+        self.assertNotIn("pbasude", [item["id"] for item in client.get(route).json()["items"]])
+
+        self._create_tenant_user(tenants=("pbasude",))
+        client.cookies.clear()
+        client.post("/ops/session", json={"email": "client@example.com", "password": "client-password-123"})
+        self.assertEqual([{"id": "pbasude", "name": "PB Saúde antiga"}], client.get(route).json()["items"])
+
     def test_assistant_selector_combines_mapped_and_observed_assistants_in_scope(self) -> None:
         from datetime import datetime, timezone
 

@@ -24,7 +24,11 @@ def list_tenant_options(
         stmt = stmt.where(TenantRecord.id.in_(membership_ids))
 
     names = {tenant_id: tenant_id for tenant_id in legacy_ids if tenant_id}
-    names.update({tenant_id: name.strip() or tenant_id for tenant_id, name in session.execute(stmt)})
+    registered = {tenant_id: name.strip() or tenant_id for tenant_id, name in session.execute(stmt)}
+    names.update(registered)
+    # This is a display rule: the legacy ID stays valid for existing scopes.
+    if "pbsaude" in registered:
+        names.pop("pbasude", None)
     return [
         {"id": tenant_id, "name": name}
         for tenant_id, name in sorted(names.items(), key=lambda item: (item[1].casefold(), item[0]))

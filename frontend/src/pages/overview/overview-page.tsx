@@ -5,8 +5,9 @@ import { EmptyState, ErrorState, PanelSkeleton } from "@/components/feedback/sta
 import { SectionHeader } from "@/components/layout/section-header"
 import { ToolsTable } from "@/components/tables/tools-table"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { useSessionQuery } from "@/features/auth/use-auth"
 import { useDashboardPreferences } from "@/features/shared-dashboard/dashboard-preferences"
-import { useOverviewQueries } from "@/hooks/use-dashboard-queries"
+import { useDashboardAssistantsQuery, useOverviewQueries } from "@/hooks/use-dashboard-queries"
 import { useRefreshEvent } from "@/hooks/use-refresh-event"
 import {
   formatCurrencyBRL,
@@ -41,6 +42,9 @@ function rate(part: number, total: number) {
 
 export function OverviewPage() {
   const { filters } = useDashboardPreferences()
+  const session = useSessionQuery()
+  const principalId = session.data?.authenticated ? session.data.principal.id : undefined
+  const assistants = useDashboardAssistantsQuery(principalId, filters.tenantId?.trim())
   const queries = useOverviewQueries(filters)
   const loading = queries.health.isLoading || queries.overview.isLoading || queries.costs.isLoading || queries.tools.isLoading
   const error = queries.overview.error || queries.costs.error || queries.tools.error || queries.health.error
@@ -71,6 +75,8 @@ export function OverviewPage() {
   }
 
   const totalCalls = overview.kpis.totalCalls
+  const breakdown = overview.assistantBreakdown
+  const assistantNames = new Map(assistants.data?.map(({ id, name }) => [id, name]))
   const quality = overview.questionQuality
   const evaluatedQuestions = quality
     ? quality.fullyAnsweredCalls + quality.partlyAnsweredCalls + quality.unansweredCalls
@@ -105,6 +111,28 @@ export function OverviewPage() {
           </div>
         ))}
       </section>
+
+      {!filters.assistantId && breakdown && totalCalls > 0 && (
+        <Card>
+          <CardHeader>
+            <h2 className="text-sm font-medium">Chamadas por assistente</h2>
+          </CardHeader>
+          <CardContent>
+            <dl className="divide-y">
+              {breakdown.items.map(({ assistantId, totalCalls }) => (
+                <Reading
+                  key={assistantId}
+                  label={assistantNames.get(assistantId) ?? `Assistente ${assistantId.slice(-8)}`}
+                  value={formatNumberBR(totalCalls)}
+                />
+              ))}
+              {breakdown.unassignedCalls > 0 && (
+                <Reading label="Sem assistente identificado" value={formatNumberBR(breakdown.unassignedCalls)} />
+              )}
+            </dl>
+          </CardContent>
+        </Card>
+      )}
 
       {quality?.enabled && (
         <section aria-label="Qualidade do atendimento" className="grid gap-3 sm:grid-cols-2">

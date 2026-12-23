@@ -73,6 +73,10 @@ export type Health = {
 export type Overview = {
   window: WindowKey
   since: string | null
+  assistantBreakdown?: {
+    items: Array<{ assistantId: string; totalCalls: number }>
+    unassignedCalls: number
+  }
   questionQuality?: {
     enabled: boolean
     classifiedCalls: number

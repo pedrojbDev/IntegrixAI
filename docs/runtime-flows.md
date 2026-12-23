@@ -95,6 +95,9 @@ Consultas operacionais resolvem o tenant a partir do principal. Escopo ausente,
 conflitante ou fora dos memberships falha fechado. Preserve limites, filtros,
 CSRF, revogacao de sessao e auditoria de autorizacao.
 
+O seletor de organizacoes omite a grafia legada `pbasude` quando o cadastro
+`pbsaude` ja esta visivel no mesmo escopo. A regra se aplica somente ao seletor.
+
 No overview, uma conclusao normal da Vapi conta como resolucao automatica,
 independentemente de o cliente ou o agente encerrar a ligacao. Desde a v6,
 chamadas encerradas por silencio (`silence-timed-out`) contam como resolvidas
@@ -110,6 +113,10 @@ sem evento de desfecho ficam fora dessa inclusao. A resolucao automatica
 segue a convencao operacional do painel, que inclui encerramentos por silencio
 sem exigir confirmacao da pessoa.
 
+Desde a v7, a visao geral detalha o total por assistente, incluindo chamadas sem
+assistente identificado. Eventos de desfecho usam a identidade da chamada
+sincronizada mesmo quando ela comecou antes do periodo selecionado.
+
 As metricas do dashboard aceitam janelas moveis ou `window=custom` com
 `start_date` e `end_date` (datas inclusivas no fuso `America/Sao_Paulo`,
 ate 366 dias). O backend converte o fim para o inicio do dia seguinte e usa
@@ -120,8 +127,8 @@ tardiamente aparecem quando as consultas sao atualizadas.
 O relatorio PDF conserva sua selecao independente de periodo.
 
 O mapa `VAPI_QUESTION_QUALITY_OUTPUTS` vincula cada assistente ao identificador
-da analise pos-ligacao. O painel usa chamadas iniciadas no recorte e mostra a
-cobertura dessa medicao. Dúvidas respondidas usa respostas completas sobre a
+da analise pos-ligacao. O painel mostra a cobertura da medicao entre as
+chamadas da visao geral. Dúvidas respondidas usa respostas completas sobre a
 soma de completas, parciais e sem resposta. A resolutividade soma as resolucoes
 automaticas com os pedidos iniciais por atendimento humano cuja transferencia
 conectou, contando cada chamada uma vez. A sincronizacao guarda a categoria e

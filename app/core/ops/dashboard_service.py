@@ -39,7 +39,7 @@ WINDOW_BUCKET_MINUTES = {
 SYNC_FRESH_SECONDS = 15 * 60
 SYNC_DELAY_SECONDS = 60 * 60
 METRIC_VERSION = "v5"
-CALL_OUTCOME_METRIC_VERSION = "v6"
+CALL_OUTCOME_METRIC_VERSION = "v7"
 HANDOFF_TOOL_NAME = "handoff_human"
 NATIVE_HANDOFF_EVENT_TYPE = "vapi_native_transfer_completed"
 NORMAL_COMPLETION_EVENT_TYPE = "vapi_normal_call_completed"
@@ -503,7 +503,7 @@ def get_overview(
         since=since,
         until=until,
         tenant_id=tenant_id,
-        call_keys_filter=assistant_call_keys,
+        call_keys_filter=None,
     )
     tool_filters = _tool_completed_filters(
         since=since,
@@ -541,14 +541,16 @@ def get_overview(
             outcome_events.c.normal_completion,
             answer_outcome,
             requested_human,
+            VapiCallCost.assistant_id,
         ).outerjoin(
             VapiCallCost,
             and_(
                 outcome_events.c.tenant_id == VapiCallCost.tenant_id,
                 outcome_events.c.call_id == VapiCallCost.call_id,
-                *terminal_calls,
             ),
         )
+        if assistant_id:
+            classified = classified.where(VapiCallCost.assistant_id == assistant_id)
         # A terminal call can end without either a tool event or a normal
         # completion, for example when Vapi cannot activate a handoff target.
         unclassified = select(
@@ -558,6 +560,7 @@ def get_overview(
             literal(0).label("normal_completion"),
             answer_outcome,
             requested_human,
+            VapiCallCost.assistant_id,
         ).where(
             *terminal_calls,
             ~select(outcome_events.c.call_id).where(
@@ -607,20 +610,26 @@ def get_overview(
         }
     )
     answer_counts = {"answered": 0, "partial": 0, "unanswered": 0}
+    calls_by_assistant: dict[str, int] = defaultdict(int)
+    calls_without_assistant = 0
     classified_for_quality = initial_human_resolutions = 0
-    for created_at, successful_handoff, automatic_resolution, normal_completion, answer, requested in series_rows:
-        classified_for_quality += int(answer is not None)
-        if answer in answer_counts:
-            answer_counts[answer] += 1
-        initial_human_resolutions += int(bool(successful_handoff and requested))
-        created = _ensure_utc(created_at)
+    for row in series_rows:
+        if row.assistant_id:
+            calls_by_assistant[row.assistant_id] += 1
+        else:
+            calls_without_assistant += 1
+        classified_for_quality += int(row.answer_outcome is not None)
+        if row.answer_outcome in answer_counts:
+            answer_counts[row.answer_outcome] += 1
+        initial_human_resolutions += int(bool(row.successful_handoff and row.requested_human))
+        created = _ensure_utc(row.first_event_at)
         if created is None:
             continue
         bucket = _floor_bucket(created, bucket_minutes).isoformat()
         series_map[bucket]["calls"] += 1
-        handoff = bool(successful_handoff)
-        normal = bool(normal_completion) and not handoff
-        automatic = (bool(automatic_resolution) or normal) and not handoff
+        handoff = bool(row.successful_handoff)
+        normal = bool(row.normal_completion) and not handoff
+        automatic = (bool(row.automatic_resolution) or normal) and not handoff
         if handoff:
             series_map[bucket]["successful_handoffs"] += 1
         if automatic:
@@ -651,6 +660,13 @@ def get_overview(
         "since": since.isoformat(),
         "tenant_id": tenant_id,
         "assistant_id": assistant_id,
+        "assistant_breakdown": {
+            "items": [
+                {"assistant_id": key, "total_calls": count}
+                for key, count in sorted(calls_by_assistant.items(), key=lambda item: (-item[1], item[0]))
+            ],
+            "unassigned_calls": calls_without_assistant,
+        },
         "question_quality": {
             "enabled": quality_enabled or bool(classified_for_quality),
             "classified_calls": classified_for_quality,
